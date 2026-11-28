@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Text.Json;
 using OMniX.Core.Helpers;
 using OMniX.Core.Services.GameBanana.ApiModels;
 using OMniX.Core.Services.GameBanana.Models;
@@ -38,80 +37,16 @@ public sealed class GameBananaCoreService(
     }
 
     /// <summary>
-    ///     按游戏搜索 / 浏览 GameBanana 的 Mod（商店用）。
-    ///     先读磁盘快照秒开，再后台刷新；刷新成功覆盖快照，失败则沿用旧数据。
+    ///     按游戏搜索 / 浏览 GameBanana 的 Mod（商店用）。搜索不缓存，保持实时。
     /// </summary>
     public async Task<ApiModSearchResult?> SearchModsAsync(int gameId, string? query, int page = 1,
         int perPage = 24, string? sort = null, int? categoryId = null, CancellationToken ct = default)
     {
-        var key = $"{gameId}|{query ?? ""}|{page}|{perPage}|{sort ?? ""}|{categoryId?.ToString() ?? ""}";
-        var snapshot = LoadSnapshot(key);
+        var apiGameBananaClient = CreateApiGameBananaClient();
 
-        try
-        {
-            var apiGameBananaClient = CreateApiGameBananaClient();
-            var fresh = await apiGameBananaClient.SearchModsAsync(gameId, query, page, perPage, sort, categoryId, ct)
-                .ConfigureAwait(false);
-            if (fresh is not null)
-            {
-                SaveSnapshot(key, fresh);
-            }
-            return fresh ?? snapshot;
-        }
-        catch when (snapshot is not null)
-        {
-            // 网络失败但有旧快照：显示旧数据，界面角标提示「已缓存」
-            return snapshot;
-        }
+        return await apiGameBananaClient.SearchModsAsync(gameId, query, page, perPage, sort, categoryId, ct)
+            .ConfigureAwait(false);
     }
-
-    /// <summary>商店角标用：该搜索条件是否已有磁盘快照。</summary>
-    public bool HasSnapshot(int gameId, string? query, int page = 1, int perPage = 24,
-        string? sort = null, int? categoryId = null) =>
-        File.Exists(SnapshotPath($"{gameId}|{query ?? ""}|{page}|{perPage}|{sort ?? ""}|{categoryId?.ToString() ?? ""}"));
-
-    private static readonly string SnapshotDirectory = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "OMniX", "GameBananaStore", "snapshots");
-
-    private static string SnapshotPath(string key)
-    {
-        var fileName = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(key)))[..16] + ".json";
-        return Path.Combine(SnapshotDirectory, fileName);
-    }
-
-    private static ApiModSearchResult? LoadSnapshot(string key)
-    {
-        try
-        {
-            var path = SnapshotPath(key);
-            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromDays(7))
-            {
-                return null;
-            }
-            return JsonSerializer.Deserialize<ApiModSearchResult>(File.ReadAllText(path));
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    private static void SaveSnapshot(string key, ApiModSearchResult result)
-    {
-        try
-        {
-            Directory.CreateDirectory(SnapshotDirectory);
-            File.WriteAllText(SnapshotPath(key), JsonSerializer.Serialize(result));
-        }
-        catch (Exception e)
-        {
-            _loggerStatic.Debug(e, "GameBanana 快照写入失败");
-        }
-    }
-
-    private static readonly ILogger _loggerStatic = Log.ForContext<GameBananaCoreService>();
 
     /// <summary>
     ///     游戏的根分类（Skins / UI 等）。结果缓存 10 分钟。

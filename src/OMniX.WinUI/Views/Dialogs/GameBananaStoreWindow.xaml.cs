@@ -24,16 +24,10 @@ public sealed partial class GameBananaStoreWindow : WindowEx
         InitializeComponent();
 
         Title = "GameBanana";
-        Width = 1120;
-        Height = 760;
+        Width = 1080;
+        Height = 720;
         // OMniX 娘圆角图标，商店与下载窗口共用
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets/GameBananaIcon.ico"));
-
-        // 商店是独立的深色浏览界面，不跟随系统亮色主题
-        if (Content is FrameworkElement root)
-        {
-            root.RequestedTheme = ElementTheme.Dark;
-        }
     }
 
     private bool _initialized;
