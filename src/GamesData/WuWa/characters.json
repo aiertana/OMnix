@@ -1209,5 +1209,131 @@
         "InternalName":  "YangyangXuanling",
         "DisplayName":  "秧秧·玄翎",
         "Image":  "YangyangXuanling.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "安娜",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "Anna",
+        "DisplayName":  "安娜",
+        "Image":  "Anna.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "露希尔",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "Lucielle",
+        "DisplayName":  "露希尔",
+        "Image":  "Lucielle.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "艾娅",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "IYA",
+        "DisplayName":  "艾娅",
+        "Image":  "IYA.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "砂",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "Cairn",
+        "DisplayName":  "砂",
+        "Image":  "Cairn.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "格尔黛",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "Gordia",
+        "DisplayName":  "格尔黛",
+        "Image":  "Gordia.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "塞谬塞",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "Simulsys",
+        "DisplayName":  "塞谬塞",
+        "Image":  "Simulsys.webp"
+    },
+    {
+        "Keys":  [
+
+                 ],
+        "Rarity":  4,
+        "Element":  "",
+        "Class":  "",
+        "Region":  [
+
+                   ],
+        "ModFilesName":  "爱普利",
+        "InGameSkins":  [
+
+                        ],
+        "InternalName":  "April",
+        "DisplayName":  "爱普利",
+        "Image":  "April.webp"
     }
 ]

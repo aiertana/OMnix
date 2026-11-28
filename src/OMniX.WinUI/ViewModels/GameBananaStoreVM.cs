@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Net.Http;
+using System.Text.Json;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -59,6 +60,15 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
     partial void OnSelectedSubCategoryChanged(CategoryOptionVm? value) =>
         OnPropertyChanged(nameof(SelectedSubCategoryLabel));
+
+    partial void OnStatusTextChanged(string value) => OnPropertyChanged(nameof(BannerSubtitle));
+
+    /// <summary>缓存角标可见性（x:Bind 不认 bool→Visibility 转换，现成给出来）。</summary>
+    public Microsoft.UI.Xaml.Visibility CachedBadgeVisibility =>
+        IsCachedSnapshot ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    partial void OnIsCachedSnapshotChanged(bool value) =>
+        OnPropertyChanged(nameof(CachedBadgeVisibility));
 
     /// <summary>角色按钮上显示的当前选择（未选时只显示「角色」）。</summary>
     public string SelectedSubCategoryLabel =>
@@ -243,9 +253,40 @@ public partial class GameBananaStoreVM : ObservableRecipient
     [ObservableProperty] private CharacterOptionVm? _selectedCharacter;
     [ObservableProperty] private string _gameName = GameContext.Current.FallbackName;
 
+    /// <summary>横幅标题：当前角色名，未选角色时显示游戏名。</summary>
+    public string BannerTitle => SelectedSubCategory is { } sub && sub.Id is not null
+        ? sub.DisplayName
+        : GameName;
+
+    /// <summary>横幅副标题：GameBanana 上该分类的 Mod 数量。</summary>
+    public string BannerSubtitle => StatusText;
+
+    /// <summary>横幅背景图：当前选中角色在本机的头像/立绘，没有则 null。</summary>
+    public ImageSource? BannerImage { get; private set; }
+
+    /// <summary>横幅角标：当前是否在看缓存快照（仿 Timbre 的「已缓存」）。</summary>
+    [ObservableProperty] private bool _isCachedSnapshot;
+
     public GameBananaStoreVM()
     {
         LoadCharacters();
+    }
+
+    /// <summary>选中角色变化时刷新横幅标题/图/副标题。</summary>
+    private void RefreshBanner()
+    {
+        OnPropertyChanged(nameof(BannerTitle));
+        OnPropertyChanged(nameof(BannerSubtitle));
+
+        var character = SelectedSubCategory is { } sub && sub.Id is not null
+            ? Characters.FirstOrDefault(c =>
+                NormalizeName(c.DisplayName) == NormalizeName(sub.DisplayName))
+            : null;
+        var uri = character?.Moddable.ImageUri;
+        BannerImage = uri is not null && uri.IsAbsoluteUri
+            ? new BitmapImage(uri)
+            : null;
+        OnPropertyChanged(nameof(BannerImage));
     }
 
     /// <summary>
@@ -453,6 +494,9 @@ public partial class GameBananaStoreVM : ObservableRecipient
             ? (SelectedSubCategory?.Id ?? SelectedRootCategory?.Id)
             : null;
 
+        IsCachedSnapshot = _gameBanana.HasSnapshot(gameId, _lastQuery, _page, PerPage, _lastSort, categoryId);
+        RefreshBanner();
+
         try
         {
             var result = await _gameBanana
@@ -569,6 +613,8 @@ public partial class StoreModCardVm : ObservableObject
         Author = record.Author?.AuthorName ?? "未知作者";
         ProfileUrl = record.ProfileUrl;
         Likes = record.LikeCount ?? 0;
+        Downloads = record.DownloadCount ?? 0;
+        Views = record.ViewCount ?? 0;
         DateText = record.DateAdded is { } ts
             ? DateTimeOffset.FromUnixTimeSeconds(ts).ToLocalTime().ToString("yyyy-MM-dd")
             : "";
@@ -600,7 +646,12 @@ public partial class StoreModCardVm : ObservableObject
     public string Author { get; }
     public string? ProfileUrl { get; }
     public int Likes { get; }
+    public int Downloads { get; }
+    public int Views { get; }
     public string DateText { get; }
+
+    public string DownloadsText => Downloads >= 1000 ? $"{Downloads / 1000.0:F1}k" : Downloads.ToString();
+    public string LikesText => Likes >= 1000 ? $"{Likes / 1000.0:F1}k" : Likes.ToString();
 
     /// <summary>作者名首字母（头像没加载出来时的占位）。</summary>
     public string AuthorInitial => string.IsNullOrEmpty(Author) ? "?" : Author[..1].ToUpperInvariant();

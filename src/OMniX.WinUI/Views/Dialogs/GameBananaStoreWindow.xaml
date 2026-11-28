@@ -18,21 +18,29 @@
     <Page Loaded="RootPage_Loaded">
         <Page.Resources>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
-            <!--  原版风格分类 pill：无圆点，图标+名称+(数量)，选中高亮  -->
+            <SolidColorBrush x:Key="StoreBackgroundBrush" Color="#FF101014" />
+            <SolidColorBrush x:Key="StorePanelBrush" Color="#FF18181D" />
+            <SolidColorBrush x:Key="StoreCardBrush" Color="#FF202026" />
+            <SolidColorBrush x:Key="StoreStrokeBrush" Color="#FF33333C" />
+            <SolidColorBrush x:Key="StoreTextPrimaryBrush" Color="#FFF2F2F5" />
+            <SolidColorBrush x:Key="StoreTextSecondaryBrush" Color="#FF9A9AA6" />
+            <SolidColorBrush x:Key="StoreAccentBrush" Color="#FFFF8AA0" />
+            <SolidColorBrush x:Key="StoreGoldBrush" Color="#FFE8C36A" />
+
             <ControlTemplate x:Key="StorePillTemplate" TargetType="RadioButton">
                 <Border
                     x:Name="Root"
-                    Padding="10,6"
+                    Padding="8,6"
                     Background="Transparent"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderBrush="{StaticResource StoreStrokeBrush}"
                     BorderThickness="1"
                     CornerRadius="6">
                     <VisualStateManager.VisualStateGroups>
                         <VisualStateGroup x:Name="CheckStates">
                             <VisualState x:Name="Checked">
                                 <VisualState.Setters>
-                                    <Setter Target="Root.Background" Value="{ThemeResource AccentFillColorSecondaryBrush}" />
-                                    <Setter Target="Root.BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+                                    <Setter Target="Root.Background" Value="{StaticResource StoreCardBrush}" />
+                                    <Setter Target="Root.BorderBrush" Value="{StaticResource StoreAccentBrush}" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="Unchecked" />
@@ -43,7 +51,7 @@
             </ControlTemplate>
         </Page.Resources>
 
-        <Grid>
+        <Grid Background="{StaticResource StoreBackgroundBrush}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
@@ -52,8 +60,60 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <!--  工具栏：标题 + 搜索 + 排序 + 角色 + 代理  -->
-            <Grid Padding="14,10" ColumnSpacing="8">
+            <!--  横幅：标题 + 背景图 + 缓存角标  -->
+            <Grid Grid.Row="0" Height="140" Padding="20,12" Background="{StaticResource StorePanelBrush}">
+                <Image
+                    HorizontalAlignment="Right"
+                    Opacity="0.3"
+                    Source="{x:Bind ViewModel.BannerImage, Mode=OneWay}"
+                    Stretch="UniformToFill" />
+                <StackPanel VerticalAlignment="Center" MaxWidth="620">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock
+                            FontSize="27"
+                            FontWeight="Bold"
+                            Foreground="{StaticResource StoreTextPrimaryBrush}"
+                            Text="{x:Bind ViewModel.BannerTitle, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <Border
+                            Padding="7,3"
+                            VerticalAlignment="Center"
+                            Background="#33E8C36A"
+                            BorderBrush="{StaticResource StoreGoldBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Visibility="{x:Bind ViewModel.CachedBadgeVisibility, Mode=OneWay}">
+                            <TextBlock
+                                FontSize="11"
+                                Foreground="{StaticResource StoreGoldBrush}"
+                                Text="已缓存" />
+                        </Border>
+                    </StackPanel>
+                    <TextBlock
+                        Margin="0,4,0,0"
+                        FontSize="12"
+                        Foreground="{StaticResource StoreTextSecondaryBrush}"
+                        Text="{x:Bind ViewModel.BannerSubtitle, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                    <StackPanel Margin="0,12,0,0" Orientation="Horizontal" Spacing="8">
+                        <Button
+                            Padding="14,6"
+                            Background="#22FFFFFF"
+                            BorderBrush="{StaticResource StoreStrokeBrush}"
+                            Content="查看详情"
+                            Foreground="{StaticResource StoreTextPrimaryBrush}" />
+                        <Button
+                            Padding="14,6"
+                            Background="{StaticResource StoreAccentBrush}"
+                            BorderBrush="{StaticResource StoreAccentBrush}"
+                            Content="浏览 Mod"
+                            Foreground="#FF1A1A1F" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+
+            <!--  工具栏  -->
+            <Grid Grid.Row="1" Padding="14,8" ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -62,39 +122,32 @@
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-
                 <TextBlock
                     VerticalAlignment="Center"
-                    FontSize="20"
+                    FontSize="16"
                     FontWeight="Bold"
+                    Foreground="{StaticResource StoreTextPrimaryBrush}"
                     Text="GameBanana" />
-
                 <TextBox
                     x:Name="SearchBox"
                     Grid.Column="1"
                     VerticalAlignment="Center"
+                    Background="{StaticResource StoreCardBrush}"
+                    BorderBrush="{StaticResource StoreStrokeBrush}"
+                    Foreground="{StaticResource StoreTextPrimaryBrush}"
                     PlaceholderText="搜索 Mod（留空看最新发布）"
                     KeyDown="SearchBox_KeyDown"
                     Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
-                    <FontIcon
-                        Margin="0,0,-24,0"
-                        FontSize="13"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Glyph="&#xE8CB;" />
-                    <ComboBox
-                        Width="120"
-                        VerticalAlignment="Center"
-                        SelectedIndex="{x:Bind ViewModel.SelectedSortIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="默认" />
-                        <ComboBoxItem Content="最近更新" />
-                        <ComboBoxItem Content="最多下载" />
-                        <ComboBoxItem Content="最多点赞" />
-                    </ComboBox>
-                </StackPanel>
-
-                <!--  角色筛选（仿原版角色面板）：pill 行之外再给一个弹出的完整角色列表  -->
+                <ComboBox
+                    Grid.Column="2"
+                    Width="110"
+                    VerticalAlignment="Center"
+                    SelectedIndex="{x:Bind ViewModel.SelectedSortIndex, Mode=TwoWay}">
+                    <ComboBoxItem Content="默认" />
+                    <ComboBoxItem Content="最近更新" />
+                    <ComboBoxItem Content="最多下载" />
+                    <ComboBoxItem Content="最多点赞" />
+                </ComboBox>
                 <Button
                     x:Name="CharacterPickerButton"
                     Grid.Column="3"
@@ -105,28 +158,25 @@
                         <FontIcon FontSize="10" Glyph="&#xE70D;" />
                     </StackPanel>
                 </Button>
-
-                <!--  代理设置：没开 VPN 的用户从这里配加速  -->
                 <Button
                     Grid.Column="4"
                     VerticalAlignment="Center"
                     Click="ProxySettings_Click"
-                    ToolTipService.ToolTip="GameBanana 访问代理"
-                    Style="{StaticResource AccentButtonStyle}">
+                    ToolTipService.ToolTip="GameBanana 访问代理">
                     <FontIcon FontSize="14" Glyph="&#xE968;" />
                 </Button>
-
                 <Button
                     Grid.Column="5"
                     VerticalAlignment="Center"
+                    Background="{StaticResource StoreAccentBrush}"
                     Command="{x:Bind ViewModel.SearchCommand}"
-                    Style="{StaticResource AccentButtonStyle}"
-                    Content="搜索" />
+                    Content="搜索"
+                    Foreground="#FF1A1A1F" />
             </Grid>
 
-            <!--  pill 行：全部 Mod + 全部角色 + Other/Misc + UI，横向排列（原版风格），滚轮横滚  -->
+            <!--  角色 pill 行  -->
             <ListView
-                Grid.Row="1"
+                Grid.Row="2"
                 Margin="14,4,14,0"
                 IsItemClickEnabled="True"
                 ItemClick="RootCategoryList_Click"
@@ -151,7 +201,6 @@
                 </ListView.ItemContainerStyle>
                 <ListView.ItemTemplate>
                     <DataTemplate>
-                        <!--  纯视觉 pill：点击由 ListView.ItemClick 承担，RB 关闭命中测试  -->
                         <RadioButton
                             IsChecked="{Binding IsSelected, Mode=OneWay}"
                             IsHitTestVisible="False"
@@ -159,14 +208,16 @@
                             <RadioButton.Content>
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <Image
-                                        Width="16"
-                                        Height="16"
+                                        Width="20"
+                                        Height="20"
                                         Source="{Binding Icon, Mode=OneWay}"
                                         Visibility="{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <TextBlock Text="{Binding DisplayName}" />
+                                    <TextBlock
+                                        Foreground="{StaticResource StoreTextPrimaryBrush}"
+                                        Text="{Binding DisplayName}" />
                                     <TextBlock
                                         FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Foreground="{StaticResource StoreTextSecondaryBrush}"
                                         Text="{Binding CountText}" />
                                 </StackPanel>
                             </RadioButton.Content>
@@ -175,14 +226,12 @@
                 </ListView.ItemTemplate>
             </ListView>
 
-            <Popup
-                x:Name="SubCategoryPopup"
-                IsLightDismissEnabled="True">
+            <Popup x:Name="SubCategoryPopup" IsLightDismissEnabled="True">
                 <Border
                     Width="260"
                     Height="380"
-                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    Background="{StaticResource StorePanelBrush}"
+                    BorderBrush="{StaticResource StoreStrokeBrush}"
                     BorderThickness="1"
                     CornerRadius="8"
                     Padding="10">
@@ -217,7 +266,7 @@
                                             Grid.Column="2"
                                             VerticalAlignment="Center"
                                             FontSize="11"
-                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Foreground="{StaticResource StoreTextSecondaryBrush}"
                                             Text="{Binding CountText}" />
                                     </Grid>
                                 </DataTemplate>
@@ -228,63 +277,74 @@
             </Popup>
 
             <!--  结果网格  -->
-            <ScrollView Grid.Row="3">
             <GridView
-                Padding="14,0,14,10"
-                ItemsSource="{x:Bind ViewModel.Results, Mode=OneWay}"
-                SelectionMode="None"
+                Grid.Row="3"
+                Padding="14,8,14,10"
                 IsItemClickEnabled="True"
-                ItemClick="ResultCard_Click">
+                ItemClick="ResultCard_Click"
+                ItemsSource="{x:Bind ViewModel.Results, Mode=OneWay}"
+                SelectionMode="None">
                 <GridView.ItemTemplate>
-                    <!--  窗口根的 x:Bind 在 DataTemplate 里会踩 XamlCompiler 的坑，卡片一律走 DataContext Binding  -->
                     <DataTemplate>
                         <Grid
-                            Width="220"
-                            Margin="4"
-                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            Width="188"
+                            Margin="5"
+                            Background="{StaticResource StoreCardBrush}"
+                            BorderBrush="{StaticResource StoreStrokeBrush}"
                             BorderThickness="1"
-                            CornerRadius="8">
+                            CornerRadius="6">
                             <Grid.RowDefinitions>
-                                <RowDefinition Height="124" />
+                                <RowDefinition Height="106" />
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-
-                            <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="8,8,0,0">
-                                <Image Source="{Binding Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                            <Border Background="#FF2A2A32" CornerRadius="6,6,0,0">
+                                <Grid>
+                                    <Image Source="{Binding Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                    <Border
+                                        Margin="6"
+                                        Padding="5,2"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Top"
+                                        Background="#BB000000"
+                                        CornerRadius="4">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <FontIcon FontSize="10" Glyph="&#xE8CF;" Foreground="{StaticResource StoreGoldBrush}" />
+                                            <TextBlock FontSize="10" Foreground="{StaticResource StoreTextPrimaryBrush}" Text="{Binding LikesText}" />
+                                            <FontIcon FontSize="10" Glyph="&#xE896;" Foreground="{StaticResource StoreTextSecondaryBrush}" />
+                                            <TextBlock FontSize="10" Foreground="{StaticResource StoreTextSecondaryBrush}" Text="{Binding DownloadsText}" />
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
                             </Border>
-
                             <TextBlock
                                 Grid.Row="1"
-                                Margin="10,8,10,0"
-                                FontSize="13"
+                                Margin="8,6,8,0"
+                                FontSize="12"
                                 FontWeight="SemiBold"
+                                Foreground="{StaticResource StoreTextPrimaryBrush}"
                                 MaxLines="2"
                                 Text="{Binding Name}"
                                 TextTrimming="CharacterEllipsis"
                                 TextWrapping="Wrap" />
-
                             <StackPanel
                                 Grid.Row="2"
-                                Margin="10,4,10,10"
+                                Margin="8,4,8,8"
                                 Orientation="Horizontal"
-                                Spacing="8">
-                                <Grid Width="22" Height="22">
-                                    <!--  头像就绪前显示作者名首字母占位  -->
+                                Spacing="6">
+                                <Grid Width="18" Height="18">
                                     <Border
-                                        CornerRadius="11"
-                                        Background="{ThemeResource AccentFillColorDefaultBrush}"
+                                        Background="{StaticResource StoreAccentBrush}"
+                                        CornerRadius="9"
                                         Visibility="{Binding ShowAvatarPlaceholder, Converter={StaticResource BoolToVisibilityConverter}}">
                                         <TextBlock
                                             HorizontalAlignment="Center"
                                             VerticalAlignment="Center"
-                                            FontSize="11"
-                                            FontWeight="SemiBold"
+                                            FontSize="9"
                                             Foreground="White"
                                             Text="{Binding AuthorInitial}" />
                                     </Border>
-                                    <Ellipse Width="22" Height="22">
+                                    <Ellipse Width="18" Height="18">
                                         <Ellipse.Fill>
                                             <ImageBrush ImageSource="{Binding AuthorAvatar, Mode=OneWay}" Stretch="UniformToFill" />
                                         </Ellipse.Fill>
@@ -292,44 +352,35 @@
                                 </Grid>
                                 <TextBlock
                                     VerticalAlignment="Center"
-                                    FontSize="11"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Text="{Binding Author}" />
-                                <StackPanel Orientation="Horizontal" Spacing="3">
-                                    <FontIcon FontSize="11" Glyph="&#xE8CF;" />
-                                    <TextBlock FontSize="11" Text="{Binding Likes}" />
-                                </StackPanel>
-                                <TextBlock
-                                    FontSize="11"
-                                    Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                                    Text="{Binding DateText}" />
+                                    FontSize="10"
+                                    Foreground="{StaticResource StoreTextSecondaryBrush}"
+                                    Text="{Binding Author}"
+                                    TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                         </Grid>
                     </DataTemplate>
                 </GridView.ItemTemplate>
             </GridView>
-        </ScrollView>
 
-        <!--  底栏：状态 + 加载更多  -->
-        <Grid Grid.Row="4" Padding="14,10" ColumnSpacing="10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <TextBlock
-                VerticalAlignment="Center"
-                FontSize="12"
-                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
-                TextTrimming="CharacterEllipsis" />
-
-            <Button
-                Grid.Column="1"
-                Command="{x:Bind ViewModel.LoadMoreCommand}"
-                Visibility="{x:Bind ViewModel.LoadMoreVisibility, Mode=OneWay}"
-                Content="加载更多" />
-        </Grid>
+            <!--  底栏  -->
+            <Grid Grid.Row="4" Padding="14,8" ColumnSpacing="10" Background="#FF141418">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock
+                    VerticalAlignment="Center"
+                    FontSize="11"
+                    Foreground="{StaticResource StoreTextSecondaryBrush}"
+                    Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis" />
+                <Button
+                    Grid.Column="1"
+                    Background="#22FFFFFF"
+                    Command="{x:Bind ViewModel.LoadMoreCommand}"
+                    Content="加载更多"
+                    Visibility="{x:Bind ViewModel.LoadMoreVisibility, Mode=OneWay}" />
+            </Grid>
         </Grid>
     </Page>
 </winUiEx:WindowEx>
