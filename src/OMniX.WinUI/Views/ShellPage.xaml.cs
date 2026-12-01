@@ -87,6 +87,12 @@ public sealed partial class ShellPage : Page
 
         ViewModel.GameService.Initialized += GameServiceOnInitialized;
 
+        // 没配 Mod 目录时 GameService 不会在启动处理器里初始化，
+        // 但导航项（角色列表等）是在 Initialized 事件里挂上去的 —— 这里补一次，
+        // 必须在订阅之后，否则事件已经放过了，左侧就少一截菜单。
+        if (!ViewModel.GameService.IsInitialized)
+            _ = EnsureGameServiceForNavigationAsync();
+
 #if RELEASE
         // Hide debug menu in release mode
         DebugItem.Visibility = Visibility.Collapsed;
@@ -102,6 +108,9 @@ public sealed partial class ShellPage : Page
     {
         var localizer = App.GetService<ILanguageLocalizer>();
 
+        if (category.InternalName.Id.Equals("OpenWorld", StringComparison.OrdinalIgnoreCase))
+            return localizer.GetLocalizedStringOrDefault("/ShellUi/Shell_NavOpenWorld", "大世界");
+
         return category.ModCategory switch
         {
             ModCategory.Character => localizer.GetLocalizedStringOrDefault("/ShellUi/Shell_NavCharacterList", "角色列表"),
@@ -112,14 +121,57 @@ public sealed partial class ShellPage : Page
         };
     }
 
+    private async Task EnsureGameServiceForNavigationAsync()
+    {
+        try
+        {
+            var selectedGameService = App.GetService<SelectedGameService>();
+            var localSettings = App.GetService<ILocalSettingsService>();
+            var dataRoot = App.GetService<GameDataRootService>();
+            var selected = await selectedGameService.GetSelectedGameAsync();
+
+            await ViewModel.GameService.InitializeAsync(new InitializationOptions
+            {
+                AssetsDirectory = GameAssetsLocator.Resolve(dataRoot, selected),
+                LocalSettingsDirectory = localSettings.ApplicationDataFolder,
+                GameId = GameConfigSchemas.ToGameId(selected)
+            });
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"角色导航初始化失败: {ex.Message}");
+        }
+    }
+
     private void GameServiceOnInitialized(object? sender, EventArgs e)
     {
         App.MainWindow.DispatcherQueue.TryEnqueue(() =>
         {
             // 首页保持在侧栏第一项，角色分类从索引 1 开始插入
             var categories = ViewModel.GameService.GetCategories();
-            var index = 1;
+
+            // 二开：「物件列表 / 武器列表」合并成一个「大世界」入口。
+            // 数据层不动，卡片各自的分类仍是 Object / Weapons，所以 Mod 归档目录不变。
+            var navCategories = new List<ICategory>();
+            var mergedAdded = false;
             foreach (var category in categories)
+            {
+                if (category.ModCategory is ModCategory.Object or ModCategory.Weapons)
+                {
+                    if (!mergedAdded)
+                    {
+                        navCategories.Add(OMniX.Core.GamesService.Models.Category.CreateForOpenWorld());
+                        mergedAdded = true;
+                    }
+
+                    continue;
+                }
+
+                navCategories.Add(category);
+            }
+
+            var index = 1;
+            foreach (var category in navCategories)
             {
                 var categoryViewItem = new NavigationViewItem()
                 {
@@ -143,6 +195,12 @@ public sealed partial class ShellPage : Page
                             UriSource = new Uri($"{App.ASSET_DIR}/NPC_Icon.png"),
                             ShowAsMonochrome = true
                         };
+
+                        ViewModel.NavigationViewService.MenuItems!.Insert(index, categoryViewItem);
+                        break;
+                    case ModCategory.Object when category.InternalName.Id.Equals("OpenWorld", StringComparison.OrdinalIgnoreCase):
+                        // 二开：合并后的「大世界」用地球图标，物件/武器两张卡片都在这个列表里
+                        categoryViewItem.Icon = new FontIcon() { Glyph = "\uE774" };
 
                         ViewModel.NavigationViewService.MenuItems!.Insert(index, categoryViewItem);
                         break;

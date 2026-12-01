@@ -1,0 +1,4 @@
+[
+  { "InternalName": "Kibo", "DisplayName": "奇波", "Image": "奇波.webp", "Keys": ["奇波", "Kibo"] },
+  { "InternalName": "Vehicle", "DisplayName": "载具", "Image": "载具.webp", "Keys": ["载具", "Vehicle"] }
+]

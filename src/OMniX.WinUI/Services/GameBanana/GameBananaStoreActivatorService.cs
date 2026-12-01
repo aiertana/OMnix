@@ -9,7 +9,7 @@ namespace OMniX.WinUI.Services.GameBanana;
 /// <summary>
 ///     GameBanana 独立插件（GamesData\Plugins\GameBananaStore）的激活通道。
 ///     插件本体是个小启动器 exe：点「运行」后它连上这里的命名管道，
-///     主程序收到消息就打开商店窗口；主程序没在跑时启动器会带
+///     主程序收到消息就进主窗口的 GameBanana 页；主程序没在跑时启动器会带
 ///     --open-gamebanana 参数拉起主程序，OnLaunched 里也会查这个参数。
 ///     这样商店以独立插件形态存在（可整体删除/更新），UI 复用主程序。
 /// </summary>
@@ -18,13 +18,11 @@ public sealed class GameBananaStoreActivatorService
     public const string PipeName = "OMniX.Plugin.GameBananaStore";
     public const string CommandLineFlag = "--open-gamebanana";
 
-    private readonly IWindowManagerService _windowManager;
     private readonly Microsoft.UI.Dispatching.DispatcherQueue _dispatcherQueue;
     private CancellationTokenSource? _cts;
 
-    public GameBananaStoreActivatorService(IWindowManagerService windowManager)
+    public GameBananaStoreActivatorService()
     {
-        _windowManager = windowManager;
         // 注意别用 GetForCurrentThread：服务可能在 await 之后的线程池线程上被解析
         // （OnLaunched 尾部 ConfigureAwait(false)），那样拿到的会是 null。
         // MainWindow.DispatcherQueue 是窗口线程的，始终有效。
@@ -81,11 +79,13 @@ public sealed class GameBananaStoreActivatorService
         }
     }
 
-    /// <summary>打开（或聚焦）商店窗口。管道与命令行两条路共用。</summary>
+    /// <summary>
+    ///     响应插件激活请求。二开 —— 商店已融进主窗口侧栏「GameBanana」页，
+    ///     这里直接导航过去，不再开独立窗口。
+    /// </summary>
     public void OpenStoreWindow()
     {
-        var window = new Views.Dialogs.GameBananaStoreWindow();
-        _windowManager.CreateWindow(window, identifier: "GameBananaStore");
+        OMniX.WinUI.ViewModels.FeatureAreaViewModel.NavigateToGameBananaPage();
     }
 
     /// <summary>启动参数里带了 --open-gamebanana 就在初始化完成后打开商店。</summary>

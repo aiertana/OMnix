@@ -7,6 +7,8 @@ namespace OMniX.Core.GamesService;
 public interface IGameService
 {
     public GameInfo GameInfo { get; }
+    /// <summary>角色元数据是否已完成初始化。没配置 Mod 目录时角色库仍然可以用。</summary>
+    public bool IsInitialized { get; }
     public string GameName { get; }
     public string GameShortName { get; }
     public string GameIcon { get; }
@@ -20,6 +22,8 @@ public interface IGameService
 
     public Task InitializeAsync(string assetsDirectory, string localSettingsDirectory);
 
+    public Task InitializeAsync(string assetsDirectory, string localSettingsDirectory, string? gameId);
+
     public Task InitializeAsync(InitializationOptions options);
 
     public Task SetCharacterOverrideAsync(ICharacter character, OverrideCharacterRequest request);
@@ -31,6 +35,9 @@ public interface IGameService
 
 
     public Task<ICharacter> CreateCharacterAsync(CreateCharacterRequest characterRequest);
+
+    /// <summary>二开：新建角色直接写进游戏资源包的 characters.json，图片也存进 Images\Characters</summary>
+    public Task<ICharacter> CreateCharacterInAssetsAsync(CreateCharacterRequest characterRequest, string assetsDirectory);
 
     /// <summary>
     ///     二开：为识别不到的 Mod 文件夹创建（或复用）一个占位角色
@@ -87,6 +94,9 @@ public class InitializationOptions
 {
     public required string AssetsDirectory { get; set; }
     public required string LocalSettingsDirectory { get; set; }
+
+    /// <summary>角色归属游戏 Id（GameCatalog Id）。老调用方不传时留空。</summary>
+    public string GameId { get; set; } = string.Empty;
     public ICollection<string>? DisabledCharacters { get; set; }
 
     /// <summary>

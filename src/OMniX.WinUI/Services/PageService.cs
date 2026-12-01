@@ -29,6 +29,8 @@ public class PageService : IPageService
         Configure<EasterEggVM, EasterEggPage>();
         Configure<ModsOverviewVM, ModsOverviewPage>();
         Configure<ModInstallerVM, ModInstallerPage>();
+        // 二开：侧栏「GameBanana」（原 Mod 安装占位页改挂在线商店）
+        Configure<GameBananaStoreVM, GameBananaPage>();
         Configure<PresetViewModel, PresetPage>();
         Configure<PresetDetailsViewModel, PresetDetailsPage>();
         Configure<ModSelectorViewModel, ModSelector>();

@@ -8,6 +8,8 @@ using OMniX.Core.GamesService.Models;
 using OMniX.Core.Helpers;
 using OMniX.WinUI.Contracts.ViewModels;
 using OMniX.WinUI.Services;
+using OMniX.WinUI.Services.AppManagement;
+using OMniX.WinUI.Views.Dialogs;
 
 namespace OMniX.WinUI.ViewModels;
 
@@ -16,6 +18,9 @@ public partial class CharacterManagerViewModel : ObservableRecipient, INavigatio
     private readonly IGameService _gameService;
     private readonly ImageHandlerService _imageHandlerService;
     private readonly ILanguageLocalizer _localizer;
+    private readonly CharacterLibraryService _characterLibrary;
+    private readonly IWindowManagerService _windowManagerService;
+    private bool _skipDefaultGameFilterOnce;
 
     [ObservableProperty] private ICharacter? _selectedCharacter;
     [ObservableProperty] private string _searchBoxText;
@@ -25,6 +30,14 @@ public partial class CharacterManagerViewModel : ObservableRecipient, INavigatio
     private static InternalName? _lastSelectedCharacter;
 
     public ObservableCollection<CharacterSearchResult> Suggestions { get; } = new();
+
+    public ObservableCollection<CharacterLibraryService.FilterOption> GameFilters { get; }
+
+    [ObservableProperty] private CharacterLibraryService.FilterOption _selectedGameFilter =
+        new(string.Empty, "全部");
+
+    public bool IsEmptyCharacters => AllCharacters.Count == 0;
+    public string EmptyCharactersHint => "暂无角色，点击右上角 + 新建角色";
 
     /// <summary>
     ///     二开：所有角色的缩略图。没选角色时铺在页面上，点一下直接进编辑页。
@@ -44,11 +57,15 @@ public partial class CharacterManagerViewModel : ObservableRecipient, INavigatio
     public event EventHandler<SetSelectionArgs>? SetSelection;
 
     public CharacterManagerViewModel(IGameService gameService,
-        ImageHandlerService imageHandlerService, ILanguageLocalizer localizer)
+        ImageHandlerService imageHandlerService, ILanguageLocalizer localizer,
+        CharacterLibraryService characterLibrary, IWindowManagerService windowManagerService)
     {
         _gameService = gameService;
         _imageHandlerService = imageHandlerService;
         _localizer = localizer;
+        _characterLibrary = characterLibrary;
+        _windowManagerService = windowManagerService;
+        GameFilters = new ObservableCollection<CharacterLibraryService.FilterOption>(_characterLibrary.Filters);
     }
 
 
@@ -133,15 +150,44 @@ public partial class CharacterManagerViewModel : ObservableRecipient, INavigatio
         SetSelection?.Invoke(this, new SetSelectionArgs(true));
     }
 
-    public void OnNavigatedTo(object parameter)
+    public async void OnNavigatedTo(object parameter)
     {
-        _characters = _gameService.GetCharacters().Concat(_gameService.GetDisabledCharacters()).ToList();
+        try
+        {
+            await OnNavigatedToCore(parameter);
+        }
+        catch (Exception e)
+        {
+            // 角色管理是基础功能，加载失败也要留一个能操作的空页面
+            System.Diagnostics.Debug.WriteLine(e);
+            _characters = [];
+            AllCharacters.Clear();
+            OnPropertyChanged(nameof(IsEmptyCharacters));
+        }
+    }
+
+    private async Task OnNavigatedToCore(object parameter)
+    {
+        await _characterLibrary.InitializeAsync();
+
+        // 角色管理默认按当前配置的游戏显示，和角色列表保持一致
+        if (_skipDefaultGameFilterOnce)
+            _skipDefaultGameFilterOnce = false;
+        else
+            SelectedGameFilter = await _characterLibrary.GetCurrentGameFilterAsync();
+
+        var pendingFilter = await _characterLibrary.ConsumePendingGameFilterAsync();
+        if (!string.IsNullOrWhiteSpace(pendingFilter))
+            SelectedGameFilter = GameFilters.FirstOrDefault(f => f.Id == pendingFilter) ?? SelectedGameFilter;
+
+        _characters = _characterLibrary.GetByGame(SelectedGameFilter.Id).ToList();
 
         // 二开：把全部角色做成缩略图，没选角色时铺在页面上
         AllCharacters.Clear();
 
         foreach (var c in _characters)
             AllCharacters.Add(CharacterSearchResult.FromCharacter(c, _imageHandlerService.PlaceholderImagePath));
+        OnPropertyChanged(nameof(IsEmptyCharacters));
 
         ICharacter? character = null;
         var internalName = (parameter as InternalName)?.Id ?? parameter as string ?? (parameter as ICharacter)?.InternalName.Id;
@@ -162,6 +208,32 @@ public partial class CharacterManagerViewModel : ObservableRecipient, INavigatio
         SetCharacter(character);
     }
 
+    /// <summary>参考 Timbre Health：扫描散落 Mod，选角色后批量归档</summary>
+    [RelayCommand]
+    private async Task OrganizeModsAsync()
+    {
+        try
+        {
+            await _windowManagerService.ShowDialogAsync(new UnfiledModOrganizerDialog());
+            await OnNavigatedToCore(null);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"整理 Mod 失败：{ex.Message}");
+        }
+    }
+
+    [RelayCommand]
+    private async Task SelectGameFilterAsync(CharacterLibraryService.FilterOption? option)
+    {
+        if (option is null)
+            return;
+
+        SelectedGameFilter = option;
+        _skipDefaultGameFilterOnce = true;
+        await OnNavigatedToCore(null);
+    }
+
     public void OnNavigatedFrom()
     {
     }
@@ -177,7 +249,8 @@ public partial class CharacterManagerViewModel : ObservableRecipient, INavigatio
         }
 
 
-        var suitableCharacters = _gameService.QueryCharacters(query, minScore: 100, includeDisabledCharacters: true)
+        var suitableCharacters = _gameService.QueryCharacters(query, _characters, minScore: 100,
+                includeDisabledCharacters: true)
             .OrderByDescending(kv => kv.Value)
             .ToArray();
 

@@ -1,4 +1,6 @@
-﻿using System.Collections.ObjectModel;
+﻿using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Security.Cryptography;
 using System.Diagnostics;
 using Windows.Storage;
 using Windows.Storage.Pickers;
@@ -57,6 +59,8 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     private readonly BusyService _busyService;
     private readonly ModRandomizationService _modRandomizationService;
     private readonly IWindowManagerService _windowManagerService;
+    private readonly CharacterLibraryService _characterLibrary;
+    private bool _skipDefaultGameFilterOnce;
 
     public readonly GenshinProcessManager GenshinProcessManager;
     public readonly ThreeDMigtoProcessManager ThreeDMigtoProcessManager;
@@ -117,6 +121,16 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     [ObservableProperty] private string _modNotificationsToggleText = string.Empty;
     [ObservableProperty] private string _searchBoxPlaceHolder = string.Empty;
 
+    /// <summary>全局角色库的游戏筛选器（全部 / 鸣潮 / 原神 …）</summary>
+    public ObservableCollection<CharacterLibraryService.FilterOption> GameFilters { get; }
+
+    [ObservableProperty] private CharacterLibraryService.FilterOption _selectedGameFilter =
+        new(string.Empty, "全部");
+
+    public bool HasCharacters => _backendCharacters.Count > 0;
+    public bool IsEmptyCharacters => !HasCharacters;
+    public string EmptyCharactersHint => "暂无角色，点击右上角 + 新建角色";
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsNotBusy))]
     [NotifyCanExecuteChangedFor(nameof(ApplyPresetCommand))]
@@ -134,7 +148,7 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         ModCrawlerService modCrawlerService, ModSettingsService modSettingsService,
         ModUpdateAvailableChecker modUpdateAvailableChecker, ModPresetHandlerService modPresetHandlerService,
         BusyService busyService, ILanguageLocalizer localizer, ModRandomizationService modRandomizationService,
-        IWindowManagerService windowManagerService)
+        IWindowManagerService windowManagerService, CharacterLibraryService characterLibrary)
     {
         _gameService = gameService;
         _logger = logger.ForContext<CharactersViewModel>();
@@ -155,13 +169,17 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         _pinText = _localizer.GetLocalizedStringOrDefault("/Characters/CharVM_Pin", "置顶");
         _modRandomizationService = modRandomizationService;
         _windowManagerService = windowManagerService;
+        _characterLibrary = characterLibrary;
+        GameFilters = new ObservableCollection<CharacterLibraryService.FilterOption>(_characterLibrary.Filters);
 
         _modNotificationManager.OnModNotification += (_, _) =>
             App.MainWindow.DispatcherQueue.EnqueueAsync(RefreshNotificationsAsync);
 
         DockPanelVM = new OverviewDockPanelVM();
-        StartGameIcon = _gameService.GameIcon;
-        ShortGameName = "Start " + _gameService.GameShortName;
+
+        // 没配过 Mod 目录时 GameService 可能还没初始化，角色页照样要能打开
+        StartGameIcon = _gameService.IsInitialized ? _gameService.GameIcon : string.Empty;
+        ShortGameName = _gameService.IsInitialized ? "Start " + _gameService.GameShortName : string.Empty;
 
         CanCheckForUpdates = _modUpdateAvailableChecker.IsReady;
         _modUpdateAvailableChecker.OnUpdateCheckerEvent += (_, _) =>
@@ -460,6 +478,13 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     }
 
     private ICategory _category = null!;
+
+    /// <summary>
+    ///     二开：侧栏「物件 + 武器」合并后的虚拟分类「大世界」。
+    ///     内部名固定 OpenWorld，只用于导航 / 列表展示。
+    /// </summary>
+    private static bool IsOpenWorldCategory(ICategory category) =>
+        category.InternalName.Id.Equals("OpenWorld", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     二开：回收站。展示清理记录，并提供打开系统回收站的入口。
@@ -1158,10 +1183,13 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
 
             if (!string.IsNullOrEmpty(image))
             {
-                // 用户自己设的头像存在 CustomImages 下；识别不到时建的占位角色用的是 OMniX 吉祥物
-                if (image.Contains("CustomImages", StringComparison.OrdinalIgnoreCase))
+                // 用户自己设的头像存在 CustomImages 下；但老版本写的吉祥物占位图不算真头像，
+                // 否则它会盖住 characters.json 里本来就有的角色头像。
+                if (image.Contains("CustomImages", StringComparison.OrdinalIgnoreCase) &&
+                    !IsOmnixMascotImage(image))
                     score += 8;
-                else if (!image.Contains("OMniX.png", StringComparison.OrdinalIgnoreCase))
+                else if (!image.Contains("OMniX.png", StringComparison.OrdinalIgnoreCase) &&
+                         !IsOmnixMascotImage(image))
                     score += 4;
             }
 
@@ -1171,6 +1199,33 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
 
             return score;
         }
+    }
+
+    /// <summary>
+    ///     老版本识别不到角色时会把 OMniX 吉祥物当占位头像写进自定义角色，
+    ///     文件名却写着角色名。这种占位不该在去重时压过源码里的真头像。
+    /// </summary>
+    private const string OmnixMascotMd5 = "B28BCC31B28678368E26492819CF7FA0";
+    private static readonly ConcurrentDictionary<string, bool> MascotImageCache =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsOmnixMascotImage(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return false;
+
+        return MascotImageCache.GetOrAdd(path, p =>
+        {
+            try
+            {
+                var hash = Convert.ToHexString(MD5.HashData(File.ReadAllBytes(p)));
+                return string.Equals(hash, OmnixMascotMd5, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        });
     }
 
     private static HyperlinkButton CreateFolderLink(string text, string path, string? disabledHint = null)
@@ -1387,6 +1442,17 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         return File.Exists(path) ? new Uri(path) : null;
     }
 
+    [RelayCommand]
+    private async Task SelectGameFilterAsync(CharacterLibraryService.FilterOption? option)
+    {
+        if (option is null || _category is null)
+            return;
+
+        SelectedGameFilter = option;
+        _skipDefaultGameFilterOnce = true;
+        await OnNavigatedToCoreAsync(_category);
+    }
+
     public async Task<bool> CreateCharacterAsync(string displayName, string? element = null)
     {
         displayName = displayName?.Trim() ?? string.Empty;
@@ -1406,14 +1472,20 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
                 Image = ResolveDefaultAvatarUri()
             };
 
-            // 二开：不能包 Task.Run。CreateCharacterAsync 内部会更新角色集合和事件，
-            // 在线程池线程跑会让界面绑定跨线程，直接闪退（0xc000027b）
-            var createdCharacter = await _gameService.CreateCharacterAsync(request);
+            // 二开：新建角色直接写进游戏资源包的 characters.json，不再往 C 盘用户目录写。
+            // 不能包 Task.Run：创建过程会更新角色集合，线程池线程跑会跨线程闪退（0xc000027b）。
+            var dataRoot = App.GetService<GameDataRootService>();
+            var selectedCore = await App.GetService<SelectedGameService>().GetSelectedGameAsync();
+            var assetsDirectory = GameAssetsLocator.Resolve(dataRoot, selectedCore);
+            var createdCharacter = await _gameService.CreateCharacterInAssetsAsync(request, assetsDirectory);
 
             // 二开：记下来，重建列表时用它把新角色置顶并打「新」角标
             _newlyCreatedCharacters[createdCharacter.InternalName.ToString()] = DateTime.UtcNow;
 
-            await _skinManagerService.RefreshModsAsync();
+            await _characterLibrary.ReloadAsync();
+
+            if (_skinManagerService.IsInitialized)
+                await _skinManagerService.RefreshModsAsync();
 
             // 重新走一遍导航逻辑，列表会按当前排序重建
             OnNavigatedTo(_category);
@@ -1446,8 +1518,26 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     {
         if (parameter is not ICategory category)
         {
-            _logger.Error("Invalid parameter type {ParameterType}", parameter?.GetType().FullName);
-            category = _gameService.GetCategories().First();
+            _logger.Information("角色页没有拿到分类参数，使用内置角色分类");
+            category = _gameService.IsInitialized
+                ? _gameService.GetCategories().FirstOrDefault(c => c.ModCategory == ModCategory.Character)
+                  ?? Category.CreateForCharacter()
+                : Category.CreateForCharacter();
+        }
+
+        // 角色库独立于游戏配置，进页面就加载；顺带保证 GameService 可用（角色 CRUD 要用）
+        await _characterLibrary.InitializeAsync();
+
+        // 角色页默认按当前配置的游戏显示；用户从下拉里选了别的才改
+        if (_skipDefaultGameFilterOnce)
+            _skipDefaultGameFilterOnce = false;
+        else
+            SelectedGameFilter = await _characterLibrary.GetCurrentGameFilterAsync();
+
+        var pendingFilter = await _characterLibrary.ConsumePendingGameFilterAsync();
+        if (!string.IsNullOrWhiteSpace(pendingFilter))
+        {
+            SelectedGameFilter = GameFilters.FirstOrDefault(f => f.Id == pendingFilter) ?? SelectedGameFilter;
         }
 
         // 二开：这里会被重复调用（新增角色后刷新），先退订避免处理器叠加
@@ -1455,7 +1545,10 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         _busyService.BusyChanged += OnBusyChangedHandler;
 
         _category = category;
-        CategoryPageTitle = category.ModCategory switch
+        var isOpenWorld = IsOpenWorldCategory(category);
+        CategoryPageTitle = isOpenWorld
+            ? _localizer.GetLocalizedStringOrDefault("/Characters/CharVM_CatOpenWorld", "大世界")
+            : category.ModCategory switch
         {
             ModCategory.Character => _localizer.GetLocalizedStringOrDefault("/Characters/CharVM_CatCharacters", "角色列表"),
             ModCategory.NPC => _localizer.GetLocalizedStringOrDefault("/Characters/CharVM_CatNpcs", "NPC 列表"),
@@ -1469,10 +1562,18 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         SearchBoxPlaceHolder = $"Search {category.DisplayNamePlural}...";
 
 
-        var characters = _gameService.GetModdableObjects(_category);
+        // 角色列表走全局角色库；NPC / 物件等分类还没有全局库，继续走当前游戏数据
+        List<IModdableObject> characters = category.ModCategory == ModCategory.Character && _gameService.IsInitialized
+            ? _characterLibrary.GetByGame(SelectedGameFilter.Id).OfType<IModdableObject>().ToList()
+            : _gameService.IsInitialized
+                ? _gameService.GetModdableObjects(_category)
+                : [];
+        OnPropertyChanged(nameof(HasCharacters));
+        OnPropertyChanged(nameof(IsEmptyCharacters));
 
         var firstType = characters.FirstOrDefault()?.GetType();
-        if (firstType is not null && characters.Any(ch => ch.GetType() != firstType))
+        // 「大世界」里 GameObject / Weapon 本来就是两种类型，不能按「类型不一致」把其中一半丢掉
+        if (!isOpenWorld && firstType is not null && characters.Any(ch => ch.GetType() != firstType))
         {
             // 二开：新建的自定义角色和内置角色类型可能不同，
             // 原来这里直接抛异常 → async void 里没人接 → 进程闪退。
@@ -1546,6 +1647,8 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         }
 
         _backendCharacters = backendCharacters;
+        OnPropertyChanged(nameof(HasCharacters));
+        OnPropertyChanged(nameof(IsEmptyCharacters));
 
         // 二开：给刚新建的角色打标记。列表置顶和卡片上的「新」角标都读这个
         CleanupExpiredNewCharacters();
@@ -1622,7 +1725,9 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         if (settings.ShowOnlyCharactersWithMods)
         {
             ShowOnlyCharactersWithMods = true;
+            // 没配 Mod 目录时 SkinManager 没初始化，别碰它的角色列表（否则整页加载失败）
             _filters[FilterType.HasMods] = new GridFilter(characterGridItem =>
+                _skinManagerService.IsInitialized &&
                 _skinManagerService.GetCharacterModList(characterGridItem.Character).Mods.Any());
         }
 
@@ -1764,6 +1869,11 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
 
     private async Task RefreshNotificationsAsync()
     {
+        // 角色库是全局的，但没配该游戏的 Mod 目录时 SkinManager 还没初始化，
+        // 这时直接查角色 Mod 列表会空引用，把整个角色页带崩。
+        if (!_skinManagerService.IsInitialized)
+            return;
+
         foreach (var character in _characters)
         {
             var characterGridItemModel = FindCharacterByInternalName(character.InternalName);
@@ -2002,6 +2112,7 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
         }
 
         _filters[FilterType.HasMods] = new GridFilter(characterGridItem =>
+            _skinManagerService.IsInitialized &&
             _skinManagerService.GetCharacterModList(characterGridItem.Character.InternalName).Mods.Any());
 
         ShowOnlyCharactersWithMods = true;
@@ -2312,6 +2423,9 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     [RelayCommand(CanExecute = nameof(CanDisableCharacterMods))]
     private async Task DisableCharacterMods(CharacterGridItemModel character)
     {
+        if (!_skinManagerService.IsInitialized)
+            return;
+
         var updatedMods = new List<CharacterModItem>();
         try
         {
@@ -2347,7 +2461,7 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     [RelayCommand]
     private async Task OpenCharacterFolderAsync(CharacterGridItemModel? character)
     {
-        if (character is null)
+        if (character is null || !_skinManagerService.IsInitialized)
             return;
         var modList = _skinManagerService.GetCharacterModList(character.Character);
 
@@ -2625,7 +2739,7 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
     [RelayCommand]
     private void CheckForUpdatesForCharacter(object? characterGridItemModel)
     {
-        if (characterGridItemModel is not CharacterGridItemModel character)
+        if (characterGridItemModel is not CharacterGridItemModel character || !_skinManagerService.IsInitialized)
             return;
 
         var modList = _skinManagerService.GetCharacterModList(character.Character);

@@ -215,6 +215,8 @@ public partial class App : Application
 
                 services.AddSingleton<ImageHandlerService>();
                 services.AddSingleton<SelectedGameService>();
+                services.AddSingleton<GameConfigStore>();
+                services.AddSingleton<CharacterLibraryService>();
 
                 services.AddSingleton<LifeCycleService>();
                 services.AddSingleton<BusyService>();
@@ -226,6 +228,8 @@ public partial class App : Application
                 services.AddSingleton<ISkinManagerService, SkinManagerService>();
                 services.AddSingleton<ModCrawlerService>();
                 services.AddSingleton<ModSettingsService>();
+                // 二开：未归档 Mod 批量归档（参考 Timbre Health 页）
+                services.AddSingleton<UnfiledModOrganizerService>();
                 // 二开：外观分区
                 services.AddSingleton<AppearanceSectionService>();
                 services.AddSingleton<ModPresetHandlerService>();
@@ -337,6 +341,7 @@ public partial class App : Application
                 services.AddTransient<DebugPage>();
                 services.AddTransient<CharacterManagerViewModel>();
                 services.AddTransient<CharacterManagerPage>();
+                services.AddTransient<UnfiledModOrganizerViewModel>();
                 services.AddTransient<EditCharacterViewModel>();
                 services.AddTransient<EditCharacterPage>();
                 services.AddTransient<EasterEggVM>();
@@ -345,6 +350,10 @@ public partial class App : Application
                 services.AddTransient<ModsOverviewPage>();
                 services.AddTransient<ModInstallerVM>();
                 services.AddTransient<ModInstallerPage>();
+
+                // 二开：GameBanana 页面 VM 用单例 —— 回到页面列表还在，配合磁盘缓存秒显
+                services.AddSingleton<GameBananaStoreVM>();
+                services.AddTransient<GameBananaPage>();
                 services.AddTransient<PresetViewModel>();
                 services.AddTransient<PresetPage>();
                 services.AddTransient<PresetDetailsViewModel>();

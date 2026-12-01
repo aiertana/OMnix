@@ -11,6 +11,7 @@ using OMniX.Core.GamesService.Requests;
 using OMniX.Core.Helpers;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Converters;
+using Newtonsoft.Json.Linq;
 using Serilog;
 using JsonElement = OMniX.Core.GamesService.JsonModels.JsonElement;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -69,13 +70,19 @@ public class GameService : IGameService
     }
 
     private bool _initialized;
+    private readonly SemaphoreSlim _initLock = new(1, 1);
+    public bool IsInitialized => _initialized;
 
-    public Task InitializeAsync(string assetsDirectory, string localSettingsDirectory)
+    public Task InitializeAsync(string assetsDirectory, string localSettingsDirectory) =>
+        InitializeAsync(assetsDirectory, localSettingsDirectory, null);
+
+    public Task InitializeAsync(string assetsDirectory, string localSettingsDirectory, string? gameId)
     {
         var options = new InitializationOptions
         {
             AssetsDirectory = assetsDirectory,
-            LocalSettingsDirectory = localSettingsDirectory
+            LocalSettingsDirectory = localSettingsDirectory,
+            GameId = gameId ?? string.Empty
         };
 
         return InitializeAsync(options);
@@ -84,46 +91,70 @@ public class GameService : IGameService
 
     public async Task InitializeAsync(InitializationOptions options)
     {
-        ArgumentNullException.ThrowIfNull(options, nameof(options));
-        _options = options;
+        // 外壳有两处会初始化（启动处理器 + ShellPage 兜底），并发跑会把角色加两遍，
+        // 然后被 CheckIfDuplicateInternalNameExists 拦下来，表现为切游戏后卡死。
+        await _initLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            ArgumentNullException.ThrowIfNull(options, nameof(options));
 
+            if (_initialized)
+            {
+                // 同一款游戏的重复调用直接当成功；不同游戏才报错（切游戏要重启进程）
+                if (string.Equals(_options.GameId, options.GameId, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(_options.AssetsDirectory, options.AssetsDirectory, StringComparison.OrdinalIgnoreCase))
+                    return;
 
-        if (_initialized)
-            throw new InvalidOperationException("GameService is already initialized");
+                throw new InvalidOperationException("GameService is already initialized");
+            }
 
-        _assetsDirectory = new DirectoryInfo(options.AssetsDirectory);
-        if (!_assetsDirectory.Exists)
-            throw new DirectoryNotFoundException($"Directory not found at path: {_assetsDirectory.FullName}");
+            _options = options;
 
-        var settingsDirectory = new DirectoryInfo(options.LocalSettingsDirectory);
-        settingsDirectory.Create();
+            _assetsDirectory = new DirectoryInfo(options.AssetsDirectory);
+            if (!_assetsDirectory.Exists)
+                throw new DirectoryNotFoundException($"Directory not found at path: {_assetsDirectory.FullName}");
 
-        _gameSettingsManager = new GameSettingsManager(_logger, settingsDirectory);
+            var settingsDirectory = new DirectoryInfo(options.LocalSettingsDirectory);
+            settingsDirectory.Create();
 
-        await InitializeGameInfoAsync().ConfigureAwait(false);
+            _gameSettingsManager = new GameSettingsManager(_logger, settingsDirectory);
 
-        await InitializeRegionsAsync().ConfigureAwait(false);
+            await InitializeGameInfoAsync().ConfigureAwait(false);
 
-        await InitializeElementsAsync().ConfigureAwait(false);
+            await InitializeRegionsAsync().ConfigureAwait(false);
 
-        await InitializeClassesAsync().ConfigureAwait(false);
+            await InitializeElementsAsync().ConfigureAwait(false);
 
-        await InitializeCharactersAsync().ConfigureAwait(false);
+            await InitializeClassesAsync().ConfigureAwait(false);
 
-        await InitializeNpcsAsync().ConfigureAwait(false);
+            await InitializeCharactersAsync().ConfigureAwait(false);
 
-        await InitializeObjectsAsync().ConfigureAwait(false);
+            await InitializeNpcsAsync().ConfigureAwait(false);
 
-        await InitializeWeaponsAsync().ConfigureAwait(false);
+            await InitializeObjectsAsync().ConfigureAwait(false);
 
-        await MapCategoriesLanguageOverrideAsync().ConfigureAwait(false);
+            await InitializeWeaponsAsync().ConfigureAwait(false);
 
-        await InitializeCustomCharactersAsync().ConfigureAwait(false);
+            await MapCategoriesLanguageOverrideAsync().ConfigureAwait(false);
 
-        CheckIfDuplicateInternalNameExists();
+            await InitializeCustomCharactersAsync().ConfigureAwait(false);
 
-        _initialized = true;
-        Initialized?.Invoke(this, EventArgs.Empty);
+            // 角色库全局化：每个角色都带上归属游戏，哪怕该游戏还没配 Mod 目录
+            if (!string.IsNullOrWhiteSpace(_options.GameId))
+            {
+                foreach (var character in _characters)
+                    character.ModdableObject.GameId = _options.GameId;
+            }
+
+            CheckIfDuplicateInternalNameExists();
+
+            _initialized = true;
+            Initialized?.Invoke(this, EventArgs.Empty);
+        }
+        finally
+        {
+            _initLock.Release();
+        }
     }
 
 
@@ -163,6 +194,189 @@ public class GameService : IGameService
             throw new InvalidOperationException($"{gameFilePath} file is empty");
 
         return new GameInfo(jsonGameInfo, new DirectoryInfo(gameAssetDir));
+    }
+
+    /// <summary>
+    ///     从旧的分游戏设置目录里读出用户自建角色，供全局角色库合并显示。
+    ///     这里是只读，不碰当前单例的状态。
+    /// </summary>
+    public static async Task<IReadOnlyList<ICharacter>> LoadCustomCharactersFromSettingsAsync(
+        string gameId, string settingsDirectory)
+    {
+        var settingsFile = Path.Combine(settingsDirectory, "GameService.json");
+        if (!File.Exists(settingsFile))
+            return Array.Empty<ICharacter>();
+
+        JObject root;
+        try
+        {
+            root = JObject.Parse(await File.ReadAllTextAsync(settingsFile).ConfigureAwait(false));
+        }
+        catch (Exception)
+        {
+            return Array.Empty<ICharacter>();
+        }
+
+        // 老档案里这个键大小写不固定（character / Character），别用区分大小写的索引器
+        var objects = root["CustomModObjects"] as JObject;
+        var characterSection = objects?.Properties()
+            .FirstOrDefault(p => string.Equals(p.Name, "Character", StringComparison.OrdinalIgnoreCase))
+            ?.Value as JObject;
+        if (characterSection is null)
+            return Array.Empty<ICharacter>();
+
+        var imageFolder = Path.Combine(settingsDirectory, "CustomImages", "CustomModdableObjects");
+        var result = new List<ICharacter>();
+
+        foreach (var property in characterSection.Properties())
+        {
+            var json = property.Value.ToObject<JsonCustomCharacter>();
+            if (json is null || string.IsNullOrWhiteSpace(property.Name))
+                continue;
+
+            try
+            {
+                var character = Character.FromJson(property.Name, json)
+                    .SetRegion(Array.Empty<IRegion>())
+                    .SetClass(Array.Empty<IGameClass>())
+                    .SetElement(Array.Empty<IGameElement>())
+                    .CreateCharacter(imageFolder: imageFolder);
+                character.GameId = gameId;
+                result.Add(character);
+            }
+            catch (Exception)
+            {
+                // 单个坏档案不该让整个角色库打不开
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>把用户导入的头像覆盖应用到全局角色库（和游戏配置无关，头像跟着角色走）</summary>
+    public static async Task ApplyCharacterOverridesToLibraryAsync(string settingsDirectory,
+        IEnumerable<ICharacter> characters)
+    {
+        var settingsFile = Path.Combine(settingsDirectory, "GameService.json");
+        if (!File.Exists(settingsFile))
+            return;
+
+        JObject root;
+        try
+        {
+            root = JObject.Parse(await File.ReadAllTextAsync(settingsFile).ConfigureAwait(false));
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        if (root["CharacterOverrides"] is not JObject overrides)
+            return;
+
+        foreach (var character in characters.OfType<Character>())
+        {
+            var imageProperty = overrides.Properties().FirstOrDefault(p =>
+                string.Equals(p.Name, character.InternalName.Id, StringComparison.OrdinalIgnoreCase));
+            var image = imageProperty?.Value?["Image"]?.ToString();
+            if (string.IsNullOrWhiteSpace(image) || !File.Exists(image))
+                continue;
+
+            character.ImageUri = new Uri(image);
+        }
+    }
+
+    /// <summary>
+    ///     二开：新建角色直接写进游戏资源包的 characters.json，头像也存到 Images\Characters，
+    ///     不再往 C:\Users\...\ApplicationData_* 里塞自定义角色。
+    /// </summary>
+    public async Task<ICharacter> CreateCharacterInAssetsAsync(CreateCharacterRequest request,
+        string assetsDirectory)
+    {
+        if (request.InternalName?.Id is null || request.InternalName.Id.IsNullOrEmpty())
+            throw new InvalidModdableObjectException("InternalName must not be null or empty");
+
+        if (GetAllModdableObjects(GetOnly.Both).Any(m => m.InternalNameEquals(request.InternalName)))
+            throw new InvalidModdableObjectException(
+                "A moddable object with the same internal name already exists. InternalName must be unique");
+
+        var imageFolder = Path.Combine(assetsDirectory, "Images", "Characters");
+        Directory.CreateDirectory(imageFolder);
+
+        string? imageFileName = null;
+        if (request.Image is not null)
+        {
+            if (!request.Image.IsFile || !File.Exists(request.Image.LocalPath))
+                throw new InvalidModdableObjectException("Image must be a valid existing filesystem file");
+
+            var extension = Path.GetExtension(request.Image.LocalPath);
+            if (string.IsNullOrWhiteSpace(extension) ||
+                !Constants.SupportedImageExtensions.Any(x =>
+                    string.Equals(x, extension, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidModdableObjectException(
+                    "Image must have a supported extension: " + string.Join(", ", Constants.SupportedImageExtensions));
+
+            imageFileName = $"{request.InternalName.Id}{extension}";
+            File.Copy(request.Image.LocalPath, Path.Combine(imageFolder, imageFileName), true);
+        }
+
+        var character = Character
+            .FromJson(request.InternalName, new JsonCustomCharacter
+            {
+                DisplayName = request.DisplayName,
+                Keys = request.Keys?.ToArray(),
+                Class = request.Class,
+                Element = request.Element,
+                Image = imageFileName,
+                IsMultiMod = request.IsMultiMod,
+                Region = request.Region?.ToArray(),
+                ModFilesName = request.ModFilesName,
+                Rarity = request.Rarity,
+                ReleaseDate = request.ReleaseDate?.ToString("O")
+            })
+            .SetRegion(Regions.AllRegions)
+            .SetElement(Elements.AllElements)
+            .SetClass(Classes.AllClasses)
+            .CreateCharacter();
+
+        if (imageFileName is not null)
+            character.ImageUri = new Uri(Path.Combine(imageFolder, imageFileName));
+
+        var charactersFile = Path.Combine(assetsDirectory, "characters.json");
+        JArray array;
+        try
+        {
+            array = File.Exists(charactersFile)
+                ? JArray.Parse(await File.ReadAllTextAsync(charactersFile).ConfigureAwait(false))
+                : [];
+        }
+        catch (Exception e)
+        {
+            throw new InvalidModdableObjectException($"Failed to read characters.json: {e.Message}", e);
+        }
+
+        array.Add(new JObject
+        {
+            ["Keys"] = new JArray(character.Keys.Select(k => (JToken)k.ToString())),
+            ["ReleaseDate"] = character.ReleaseDate?.ToString("O"),
+            ["Image"] = imageFileName,
+            ["Rarity"] = character.Rarity,
+            ["Element"] = character.Element.InternalName.ToString(),
+            ["Class"] = character.Class.InternalName.ToString(),
+            ["Region"] = new JArray(character.Regions.Select(r => (JToken)r.InternalName.ToString())),
+            ["ModFilesName"] = character.ModFilesName,
+            ["InGameSkins"] = new JArray(),
+            ["InternalName"] = character.InternalName.ToString(),
+            ["DisplayName"] = character.DisplayName
+        });
+
+        await File.WriteAllTextAsync(charactersFile, array.ToString(Formatting.Indented)).ConfigureAwait(false);
+
+        character.DefaultCharacter = character.Clone();
+        if (!string.IsNullOrWhiteSpace(_options.GameId))
+            character.GameId = _options.GameId;
+        _characters.Add(character);
+        return character;
     }
 
     public async Task<ICollection<InternalName>> PreInitializedReadModObjectsAsync(string assetsDirectory)
@@ -308,6 +522,16 @@ public class GameService : IGameService
 
     public List<IModdableObject> GetModdableObjects(ICategory category, GetOnly getOnlyStatus = GetOnly.Enabled)
     {
+        // 二开：「大世界」合并分类 —— 物件和武器一起显示，卡片各自的 ModCategory 不变，
+        // 所以归档目录还是按各自分类走（大世界 / 武器）。
+        if (category.InternalName.Id.Equals("OpenWorld", StringComparison.OrdinalIgnoreCase))
+        {
+            var merged = new List<IModdableObject>();
+            merged.AddRange(_gameObjects.GetOfType(getOnlyStatus));
+            merged.AddRange(_weapons.GetOfType(getOnlyStatus));
+            return merged;
+        }
+
         if (category.ModCategory == ModCategory.Character)
             return _characters.GetOfType(getOnlyStatus).Cast<IModdableObject>().ToList();
 

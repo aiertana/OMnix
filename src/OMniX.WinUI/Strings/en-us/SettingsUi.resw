@@ -364,10 +364,10 @@
     <value>Switch language and restart</value>
   </data>
   <data name="LoaderPathResetHad" xml:space="preserve">
-    <value>The remembered launcher was cleared; it will be reidentified from the "XXMI folder" next time.</value>
+    <value>The remembered launcher was cleared; it will be reidentified from the "Launcher folder" next time.</value>
   </data>
   <data name="LoaderPathResetNone" xml:space="preserve">
-    <value>No remembered launcher; it will be reidentified from the "XXMI folder" next time.</value>
+    <value>No remembered launcher; it will be reidentified from the "Launcher folder" next time.</value>
   </data>
   <data name="LoaderPathResetTitle" xml:space="preserve">
     <value>Launcher path reset</value>
@@ -684,7 +684,7 @@ Sorry for the inconvenience.</value>
   <data name="Cmd_ShellExecuteTip.ToolTipService.ToolTip" xml:space="preserve"><value>Let Windows launch the program (ShellExecute)</value></data>
   <data name="Cmd_NewWindowTip.ToolTipService.ToolTip" xml:space="preserve"><value>Runs it in a separate window (not available yet)</value></data>
   <data name="LaunchModeTitle" xml:space="preserve"><value>Launch method</value></data>
-  <data name="LaunchModeDesc" xml:space="preserve"><value>OMniX looks for this game's launcher automatically. If it cannot find one, use "Add manually" and pick any exe - official or third-party.</value></data>
+  <data name="LaunchModeDesc" xml:space="preserve"><value>The blue "Launch game" button at the bottom left starts the game using the method chosen here. The launcher is detected automatically; if that fails, use the "Add manually" button in this card to pick any exe - official or third-party.</value></data>
   <data name="LaunchModeAuto" xml:space="preserve"><value>Automatic (game default)</value></data>
   <data name="LaunchModeOfficial" xml:space="preserve"><value>Official launcher</value></data>
   <data name="LaunchModeXxmi" xml:space="preserve"><value>XXMI launcher</value></data>
@@ -693,10 +693,15 @@ Sorry for the inconvenience.</value>
   <data name="LaunchStatusManual" xml:space="preserve"><value>Using the launcher you picked by hand</value></data>
   <data name="LaunchStatusAuto" xml:space="preserve"><value>Detected automatically - "Launch game" at the bottom left will use it</value></data>
   <data name="LaunchNotFound" xml:space="preserve"><value>Not found</value></data>
-  <data name="LaunchNotFoundHint" xml:space="preserve"><value>No launcher was detected. Use "Add manually" to pick one yourself.</value></data>
+  <data name="LaunchNotFoundHint" xml:space="preserve"><value>No launcher was detected. Use the "Add manually" button in this card to pick an exe; "Launch game" at the bottom left will then use it.</value></data>
   <data name="LaunchRedetectButton.Content" xml:space="preserve"><value>Detect again</value></data>
   <data name="LaunchBrowseButton.Content" xml:space="preserve"><value>Add manually</value></data>
   <data name="LaunchClearButton.Content" xml:space="preserve"><value>Clear manual choice</value></data>
+  <data name="LocalAddEmptyTitle" xml:space="preserve"><value>No path entered</value></data>
+  <data name="LocalAddEmptyBody" xml:space="preserve"><value>Fill in the Launcher folder or Mods folder box above, then click "Add locally".</value></data>
+  <data name="LocalAddTitle" xml:space="preserve"><value>Save these two paths locally?</value></data>
+  <data name="LocalAddPrimary" xml:space="preserve"><value>Save and restart</value></data>
+  <data name="LocalAddSavedTitle" xml:space="preserve"><value>Paths saved locally, restarting…</value></data>
   <data name="DataRootTitle" xml:space="preserve"><value>Data folder</value></data>
   <data name="DataRootDesc" xml:space="preserve"><value>Game data is kept here, separated per game. Move it to another drive if you like.</value></data>
   <data name="MigrateButton.Content" xml:space="preserve"><value>Move old data from drive C</value></data>

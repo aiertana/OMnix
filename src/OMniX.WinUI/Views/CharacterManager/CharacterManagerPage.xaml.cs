@@ -1,3 +1,4 @@
+using OMniX.WinUI.Services.AppManagement;
 using OMniX.WinUI.ViewModels;
 using OMniX.WinUI.Views.CharacterManager;
 using Microsoft.UI.Xaml;
@@ -64,5 +65,12 @@ public sealed partial class CharacterManagerPage : Page
     private void BackToGrid_Click(object sender, RoutedEventArgs e)
     {
         ViewModel.BackToGridCommand.Execute(null);
+    }
+
+    private void GameFilterComboBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var option = e.AddedItems.OfType<CharacterLibraryService.FilterOption>().FirstOrDefault();
+        if (option is not null)
+            ViewModel.SelectGameFilterCommand.Execute(option);
     }
 }

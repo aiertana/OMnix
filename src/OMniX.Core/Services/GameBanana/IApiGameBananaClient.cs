@@ -53,6 +53,13 @@ public interface IApiGameBananaClient
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    ///     游戏的最近动态流（apiv11 Game/{id}/Subfeed，混合 Mod / Question 等，
+    ///     调用方按 _sModelName 过滤）。「本周最受欢迎」区块的数据源。
+    /// </summary>
+    public Task<ApiModSearchResult?> GetSubfeedAsync(int gameId, int page = 1, int perPage = 15,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     ///     根分类下的子分类（如 Skins 下的各角色）。编号从 _sUrl 末段解析。
     /// </summary>
     public Task<IReadOnlyList<GbCategoryItem>> GetSubCategoriesAsync(int categoryId,

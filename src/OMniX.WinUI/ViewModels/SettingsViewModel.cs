@@ -554,6 +554,71 @@ public partial class SettingsViewModel : ObservableRecipient, INavigationAware
     }
 
     /// <summary>
+    ///     二开：自动识别可能把路径认错（同一台机器装了好几个游戏的启动器时尤其常见）。
+    ///     给一个不依赖「保存路径」校验状态的「本地添加」入口：把输入框里手填的路径
+    ///     直接写进当前游戏的本地配置，覆盖自动识别结果，保存后重启。
+    ///     「保存路径」要求路径有变化且通过校验，认错/只改一个框时按钮会一直灰着，
+    ///     所以这里单独走一条不受 CanExecute 限制的路。
+    /// </summary>
+    [RelayCommand]
+    private async Task AddLocalPathsAsync()
+    {
+        var launcher = PathToGIMIFolderPicker.Path?.Trim();
+        var mods = PathToModsFolderPicker.Path?.Trim();
+
+        if (string.IsNullOrWhiteSpace(launcher) && string.IsNullOrWhiteSpace(mods))
+        {
+            _notificationManager.ShowNotification(
+                _localizer.GetLocalizedStringOrDefault("/SettingsUi/LocalAddEmptyTitle", "还没填路径"),
+                _localizer.GetLocalizedStringOrDefault("/SettingsUi/LocalAddEmptyBody",
+                    "先在上面的「启动器文件夹」或「Mods 文件夹」框里填好路径，再点「本地添加」。"),
+                TimeSpan.FromSeconds(6));
+            return;
+        }
+
+        var summary =
+            $"启动器文件夹：{(string.IsNullOrWhiteSpace(launcher) ? "（保持原样）" : launcher)}\n" +
+            $"Mods 文件夹：{(string.IsNullOrWhiteSpace(mods) ? "（保持原样）" : mods)}\n\n" +
+            "会覆盖自动识别的结果，只影响当前游戏。保存后应用会重启。";
+
+        var dialog = new ContentDialog
+        {
+            XamlRoot = App.MainWindow.Content.XamlRoot,
+            Style = Application.Current.Resources["DefaultContentDialogStyle"] as Style,
+            Title = _localizer.GetLocalizedStringOrDefault("/SettingsUi/LocalAddTitle", "把这两个路径存到本地？"),
+            Content = new TextBlock
+            {
+                Text = summary,
+                TextWrapping = TextWrapping.WrapWholeWords,
+                IsTextSelectionEnabled = true
+            },
+            PrimaryButtonText = _localizer.GetLocalizedStringOrDefault("/SettingsUi/LocalAddPrimary", "保存并重启"),
+            CloseButtonText = _localizer.GetLocalizedStringOrDefault("/SettingsUi/Cancel", "取消"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            return;
+
+        var modManagerOptions =
+            await _localSettingsService.ReadOrCreateSettingAsync<ModManagerOptions>(ModManagerOptions.Section)
+            ?? new ModManagerOptions();
+
+        if (!string.IsNullOrWhiteSpace(launcher))
+            modManagerOptions.GimiRootFolderPath = launcher;
+        if (!string.IsNullOrWhiteSpace(mods))
+            modManagerOptions.ModsFolderPath = mods;
+
+        await _localSettingsService.SaveSettingAsync(ModManagerOptions.Section, modManagerOptions);
+        _logger.Information("Locally added folder paths: {@ModManagerOptions}", modManagerOptions);
+        _notificationManager.ShowNotification(
+            _localizer.GetLocalizedStringOrDefault("/SettingsUi/LocalAddSavedTitle", "路径已保存到本地，正在重启…"),
+            "", TimeSpan.FromSeconds(2));
+
+        await RestartAppAsync();
+    }
+
+    /// <summary>
     ///     二开：插件目录从旧位置搬到新位置。
     ///     返回 false 表示这次保存不该继续（复制失败）。
     ///     返回 true 的其他情况都继续保存：目录没变、旧目录本来就是空的、用户说不用搬。
@@ -779,12 +844,12 @@ public partial class SettingsViewModel : ObservableRecipient, INavigationAware
 
         await ThreeDMigtoProcessManager.ResetProcessOptions();
 
-        // 启动器 exe 本来就是从「XXMI 文件夹」里推导出来的，
+        // 启动器 exe 本来就是从「启动器文件夹」里推导出来的，
         // 记录清掉之后，下次会按那个文件夹重新识别一遍。
         _notificationManager.ShowNotification(_localizer.GetLocalizedStringOrDefault("/SettingsUi/LoaderPathResetTitle", "已重置启动器路径"),
             hadPath
-                ? _localizer.GetLocalizedStringOrDefault("/SettingsUi/LoaderPathResetHad", "记下的启动程序已清掉，下次会按「XXMI 文件夹」重新识别")
-                : _localizer.GetLocalizedStringOrDefault("/SettingsUi/LoaderPathResetNone", "当前没有记下的启动程序，下次会按「XXMI 文件夹」重新识别"),
+                ? _localizer.GetLocalizedStringOrDefault("/SettingsUi/LoaderPathResetHad", "记下的启动程序已清掉，下次会按「启动器文件夹」重新识别")
+                : _localizer.GetLocalizedStringOrDefault("/SettingsUi/LoaderPathResetNone", "当前没有记下的启动程序，下次会按「启动器文件夹」重新识别"),
             TimeSpan.FromSeconds(7));
     }
 
@@ -1196,7 +1261,9 @@ public partial class SettingsViewModel : ObservableRecipient, INavigationAware
                 TextWrapping = TextWrapping.WrapWholeWords
             },
 
-            PrimaryButtonText = string.Format(_localizer.GetLocalizedStringOrDefault("/SettingsUi/SwitchGamePrimary", "切换到 {0}"), game),
+            // 二开：确认按钮也用中文游戏名，别把 WuWa / Genshin 这类内部枚举名露给用户
+            PrimaryButtonText = string.Format(_localizer.GetLocalizedStringOrDefault("/SettingsUi/SwitchGamePrimary", "切换到 {0}"),
+                OMniX.WinUI.Helpers.GameCatalog.DisplayName(game)),
             CloseButtonText = _localizer.GetLocalizedStringOrDefault("/SettingsUi/Cancel", "取消"),
             DefaultButton = ContentDialogButton.Primary
         };
@@ -1500,7 +1567,7 @@ public partial class SettingsViewModel : ObservableRecipient, INavigationAware
         {
             LaunchExecutableText = _localizer.GetLocalizedStringOrDefault("/SettingsUi/LaunchNotFound", "没找到");
             LaunchStatusText = _localizer.GetLocalizedStringOrDefault("/SettingsUi/LaunchNotFoundHint",
-                "自动识别没找到启动器，可以点「手动添加」自己指定一个 exe");
+                "自动识别没找到启动器。点本卡片里的「手动添加」按钮指定一个 exe，之后点左下角「启动游戏」就会用它");
         }
     }
 

@@ -46,6 +46,8 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
     private readonly CommandService _commandService;
     private readonly ThreeDMigtoProcessManager _modelImporterProcessManager;
     private readonly ILanguageLocalizer _localizer;
+    private readonly GameConfigStore _gameConfigStore;
+    private GameConfigSchema _schema = GameConfigSchemas.For("WuWa");
 
     /// <summary>
     ///     上次自动推导的 Mods 文件夹，用于判断是否可以继续自动填写
@@ -76,6 +78,15 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
 
     [ObservableProperty] private string _modelImporterName = "Wuthering Waves Model Importer";
     [ObservableProperty] private string _modelImporterShortName = "WWMI";
+
+    /// <summary>当前游戏的 Schema 文案（标签 / 提示 / 识别规则），XAML 直接绑定这些属性</summary>
+    [ObservableProperty] private string _launcherFolderLabel = "XXMI 启动器目录";
+    [ObservableProperty] private string _launcherFolderHint = "例如：D:\\mod\\XXMI Launcher";
+    [ObservableProperty] private string _launcherFolderPlaceholder = "选择包含 XXMI Launcher.exe 的文件夹";
+    [ObservableProperty] private string _modsFolderLabel = "WWMI Mod 目录";
+    [ObservableProperty] private string _launcherDescriptionText =
+        "选择 XXMI 启动器目录即可，例如：D:\\mod\\XXMI Launcher。OMniX 会自动识别启动程序并推导 WWMI Mod 目录。";
+    [ObservableProperty] private bool _showReorganizeOption = true;
 
     /// <summary>
     ///     是否已进入某个游戏的设置（false 时显示游戏图标选择界面）
@@ -111,10 +122,11 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
         SelectedGameService selectedGameService, IGameService gameService, ModPresetService modPresetService,
         UserPreferencesService userPreferencesService, ModArchiveRepository modArchiveRepository,
         CommandService commandService, ThreeDMigtoProcessManager modelImporterProcessManager,
-        ILanguageLocalizer localizer, GameDataRootService dataRoot)
+        ILanguageLocalizer localizer, GameDataRootService dataRoot, GameConfigStore gameConfigStore)
     {
         _navigationService = navigationService;
         _dataRoot = dataRoot;
+        _gameConfigStore = gameConfigStore;
         _localSettingsService = localSettingsService;
         _windowManagerService = windowManagerService;
         _skinManagerService = skinManagerService;
@@ -141,10 +153,98 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
     private bool ValidStartupSettings() => PathToGIMIFolderPicker.IsValid && PathToModsFolderPicker.IsValid &&
                                            PathToGIMIFolderPicker.Path != PathToModsFolderPicker.Path;
 
+    private void ApplySchema(string gameId)
+    {
+        _schema = GameConfigSchemas.For(gameId);
+        LauncherFolderLabel = _schema.LauncherFolderLabel;
+        LauncherFolderHint = _schema.LauncherFolderHint;
+        LauncherFolderPlaceholder = _schema.LauncherFolderPlaceholder;
+        ModsFolderLabel = _schema.ModsFolderLabel;
+        ShowReorganizeOption = _schema.ShowReorganizeOption;
+        ModelImporterName = _schema.ImporterName;
+        ModelImporterShortName = _schema.ImporterShortName;
+        ModelImporterUrl = Uri.TryCreate(_schema.ImporterUrl, UriKind.Absolute, out var url)
+            ? url
+            : new Uri("https://gamebanana.com/");
+        LauncherDescriptionText =
+            $"选择{LauncherFolderLabel}即可，{LauncherFolderHint}。OMniX 会自动识别该游戏的启动程序并推导{ModsFolderLabel}。";
+    }
+
+    /// <summary>读该游戏自己的档案；第一次使用时把旧的同名设置迁移过来</summary>
+    private async Task<GameConfig> LoadConfigForGameAsync(string gameId, string currentCoreName)
+    {
+        var config = await _gameConfigStore.LoadAsync(gameId);
+        if (config is not null)
+            return config;
+
+        var legacy = await ReadLegacyOptionsAsync(GameConfigSchemas.ToCoreName(gameId), currentCoreName);
+        config = new GameConfig
+        {
+            GameId = gameId,
+            LauncherFolderPath = legacy.GimiRootFolderPath ?? string.Empty,
+            ModsFolderPath = legacy.ModsFolderPath ?? string.Empty,
+            ImporterName = _schema.ImporterName,
+            ImporterShortName = _schema.ImporterShortName,
+            ImporterUrl = _schema.ImporterUrl,
+            LauncherExeNames = _schema.LauncherExeNames,
+            ImporterExeNames = _schema.ImporterExeNames,
+            ReorganizeModsOnStartup = true
+        };
+        await _gameConfigStore.SaveAsync(config);
+        return config;
+    }
+
+    private async Task<ModManagerOptions> ReadLegacyOptionsAsync(string coreName, string currentCoreName)
+    {
+        var switchFolder = !string.Equals(coreName, currentCoreName, StringComparison.OrdinalIgnoreCase);
+        if (switchFolder)
+            _localSettingsService.SetApplicationDataFolderName("ApplicationData_" + coreName);
+
+        try
+        {
+            return await _localSettingsService.ReadOrCreateSettingAsync<ModManagerOptions>(ModManagerOptions.Section);
+        }
+        finally
+        {
+            if (switchFolder)
+                _localSettingsService.SetApplicationDataFolderName("ApplicationData_" + currentCoreName);
+        }
+    }
+
+    private void SetPaths(GameConfig config)
+    {
+        PathToGIMIFolderPicker.Path = config.LauncherFolderPath ?? string.Empty;
+        PathToGIMIFolderPicker.Validate(PathToGIMIFolderPicker.Path);
+        PathToModsFolderPicker.Path = config.ModsFolderPath ?? string.Empty;
+        PathToModsFolderPicker.Validate(PathToModsFolderPicker.Path);
+        ReorganizeModsOnStartup = config.ReorganizeModsOnStartup;
+        DisableMods = config.DisableMods;
+        _suggestedModsFolder = config.ModsFolderPath;
+    }
 
     [RelayCommand(CanExecute = nameof(ValidStartupSettings))]
     private async Task SaveStartupSettings()
     {
+        var coreName = SelectedGame.Value.ToString();
+        var gameId = GameConfigSchemas.ToGameId(coreName);
+        var gameConfig = new GameConfig
+        {
+            GameId = gameId,
+            LauncherFolderPath = PathToGIMIFolderPicker.Path,
+            ModsFolderPath = PathToModsFolderPicker.Path,
+            ImporterName = _schema.ImporterName,
+            ImporterShortName = _schema.ImporterShortName,
+            ImporterUrl = _schema.ImporterUrl,
+            LauncherExeNames = _schema.LauncherExeNames,
+            ImporterExeNames = _schema.ImporterExeNames,
+            ReorganizeModsOnStartup = ReorganizeModsOnStartup,
+            DisableMods = DisableMods
+        };
+
+        await _gameConfigStore.SaveAsync(gameConfig);
+        _logger.Information("Saved per-game config: {GameId} -> {ConfigPath}", gameId,
+            _gameConfigStore.GetConfigPath(gameId));
+
         var modManagerOptions = new ModManagerOptions()
         {
             GimiRootFolderPath = PathToGIMIFolderPicker.Path,
@@ -152,13 +252,17 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
             UnloadedModsFolderPath = null
         };
 
-        await _selectedGameService.SetSelectedGame(SelectedGame.Value.ToString());
+        await _selectedGameService.SetSelectedGame(coreName);
 
         // 二开：资源从 GamesData 的包里读（管理功能仍在 Core），包不存在才回内置
-        await _gameService.InitializeAsync(
-            GameAssetsLocator.Resolve(_dataRoot, await _selectedGameService.GetSelectedGameAsync()),
-            _localSettingsService.ApplicationDataFolder);
+        if (!_gameService.IsInitialized)
+        {
+            await _gameService.InitializeAsync(
+                GameAssetsLocator.Resolve(_dataRoot, await _selectedGameService.GetSelectedGameAsync()),
+                _localSettingsService.ApplicationDataFolder, gameId);
+        }
 
+        // 旧的设置档案继续写一份，未经改造的页面照常工作
         await _localSettingsService.SaveSettingAsync(ModManagerOptions.Section,
             modManagerOptions);
         _logger.Information("Saved startup settings: {@ModManagerOptions}", modManagerOptions);
@@ -197,7 +301,7 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
         // 二开：配置完回首页。首页是外壳的中心，路径配好之后那边会自己显示状态。
         _navigationService.NavigateTo(typeof(HomeViewModel).FullName!, null, true);
         App.GetService<NotificationManager>().ShowNotification(_localizer.GetLocalizedStringOrDefault("/HomePreset/Startup_NotificationSettingsSaved", "启动设置已保存"),
-            $"启动设置已保存 successfully to '{_localSettingsService.GameScopedSettingsLocation}'",
+            $"启动设置已保存到 '{_gameConfigStore.GetConfigPath(gameId)}'",
             TimeSpan.FromSeconds(7));
 #pragma warning disable CS4014 // Because this call is not awaited, execution of the current method continues before the call is completed
         Task.Run(async () =>
@@ -265,15 +369,13 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
     {
         // 二开：进配置页不再自动缩放窗口，全程保持用户当前的窗口大小
 
-        var settings =
-            await _localSettingsService.ReadOrCreateSettingAsync<ModManagerOptions>(ModManagerOptions.Section);
-
         await SetGameComboBoxValues();
 
-        SetSelectedGame(await _selectedGameService.GetSelectedGameAsync());
-        await SetGameInfo(SelectedGame.Value.ToString());
-        SetPaths(settings);
-        ReorganizeModsOnStartup = true;
+        var currentCoreName = await _selectedGameService.GetSelectedGameAsync();
+        SetSelectedGame(currentCoreName);
+        var gameId = GameConfigSchemas.ToGameId(currentCoreName);
+        await SetGameInfo(gameId);
+        SetPaths(await LoadConfigForGameAsync(gameId, currentCoreName));
 
         // 二开：只启用了一个游戏时，直接进入该游戏的设置，省掉"选择游戏"那一步
         IsGameSetupVisible = EnabledGames.All.Length <= 1;
@@ -288,11 +390,9 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
         await _selectedGameService.SetSelectedGame(game);
         SetSelectedGame(game);
 
-        var settings =
-            await _localSettingsService.ReadOrCreateSettingAsync<ModManagerOptions>(ModManagerOptions.Section);
-
-        await SetGameInfo(game);
-        SetPaths(settings);
+        var gameId = GameConfigSchemas.ToGameId(game);
+        await SetGameInfo(gameId);
+        SetPaths(await LoadConfigForGameAsync(gameId, game));
         IsGameSetupVisible = true;
     }
 
@@ -435,7 +535,7 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
     {
         var launcherRootFolder = PathToGIMIFolderPicker.Path;
 
-        LauncherExecutablePath = LauncherLocator.FindLauncherExecutable(launcherRootFolder);
+        LauncherExecutablePath = LauncherLocator.FindLauncherExecutable(launcherRootFolder, _schema.LauncherExeNames);
         HasLauncherExecutable = !string.IsNullOrEmpty(LauncherExecutablePath);
 
         if (string.IsNullOrWhiteSpace(launcherRootFolder))
@@ -459,19 +559,18 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
     }
 
 
-    private async Task SetGameInfo(string game)
+    private async Task SetGameInfo(string gameId)
     {
-        var gameInfo = await GameService.GetGameInfoAsync(Enum.Parse<SupportedGames>(game));
+        ApplySchema(gameId);
 
-        if (gameInfo is null)
+        var coreName = GameConfigSchemas.ToCoreName(gameId);
+        if (Enum.TryParse<SupportedGames>(coreName, true, out var core))
         {
-            _logger.Error("Game info for {Game} is null", game);
-            return;
+            var gameInfo = await GameService.GetGameInfoAsync(core);
+            if (gameInfo is null)
+                _logger.Warning("Game info for {Game} is null, using schema defaults", gameId);
         }
 
-        ModelImporterName = gameInfo.GameModelImporterName;
-        ModelImporterShortName = gameInfo.GameModelImporterShortName;
-        ModelImporterUrl = gameInfo.GameModelImporterUrl;
         // 二开：这里校验的是启动器根目录，而非旧的 3Dmigoto 文件夹
         PathToGIMIFolderPicker.SetValidators(LauncherRootValidators.Validators(() => ModelImporterShortName));
     }
@@ -500,20 +599,6 @@ public partial class StartupViewModel : ObservableRecipient, INavigationAware
         var selectedGame = Games.FirstOrDefault(g => g.Value.ToString() == game);
         if (selectedGame is not null)
             SelectedGame = selectedGame;
-    }
-
-
-    private void SetPaths(ModManagerOptions settings)
-    {
-        if (!string.IsNullOrWhiteSpace(settings.GimiRootFolderPath))
-            PathToGIMIFolderPicker.Path = settings.GimiRootFolderPath;
-        else
-            PathToGIMIFolderPicker.Path = "";
-
-        if (!string.IsNullOrWhiteSpace(settings.ModsFolderPath))
-            PathToModsFolderPicker.Path = settings.ModsFolderPath;
-        else
-            PathToModsFolderPicker.Path = "";
     }
 
 

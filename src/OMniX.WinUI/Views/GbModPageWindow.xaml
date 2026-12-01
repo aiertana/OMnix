@@ -21,7 +21,9 @@
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
-    <Page>
+    <!--  二开：强制浅色。这窗口默认跟随系统主题，系统开深色时整窗发黑，
+          用户明确说过「黑色主题就不要了」—— 统一按应用主界面的浅色来。  -->
+    <Page RequestedTheme="Light">
         <Page.Resources>
             <converters:BoolToVisibilityConverter x:Key="BoolToVisibilityConverter" />
         </Page.Resources>

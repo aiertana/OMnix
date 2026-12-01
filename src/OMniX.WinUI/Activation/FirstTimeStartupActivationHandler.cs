@@ -72,12 +72,13 @@ public class FirstTimeStartupActivationHandler : ActivationHandler<LaunchActivat
         // 否则用户把插件挪到 D 盘、重启后直接去插件页下载，又装回 C 盘了。
         PluginDependencyService.SetPluginsRoot(modManagerOptions?.PluginsFolderPath);
 
+        var selectedCoreName = await _selectedGameService.GetSelectedGameAsync();
         var gameServiceOptions = new InitializationOptions
         {
             // 二开：资源走 GamesData 里的包（管理功能仍在 Core）
-            AssetsDirectory = GameAssetsLocator.Resolve(_dataRoot,
-                await _selectedGameService.GetSelectedGameAsync()),
+            AssetsDirectory = GameAssetsLocator.Resolve(_dataRoot, selectedCoreName),
             LocalSettingsDirectory = _localSettingsService.ApplicationDataFolder,
+            GameId = GameConfigSchemas.ToGameId(selectedCoreName),
             CharacterSkinsAsCharacters = modManagerOptions?.CharacterSkinsAsCharacters ?? false
         };
 
@@ -86,7 +87,8 @@ public class FirstTimeStartupActivationHandler : ActivationHandler<LaunchActivat
             var modArchiveSettings =
                 await _localSettingsService.ReadOrCreateSettingAsync<ModArchiveSettings>(ModArchiveSettings.Key);
 
-            await _gameService.InitializeAsync(gameServiceOptions).ConfigureAwait(false);
+            if (!_gameService.IsInitialized)
+                await _gameService.InitializeAsync(gameServiceOptions).ConfigureAwait(false);
 
             await _skinManagerService.InitializeAsync(modManagerOptions!.ModsFolderPath!, null,
                 modManagerOptions.GimiRootFolderPath).ConfigureAwait(false);

@@ -3,6 +3,7 @@ using Windows.ApplicationModel.DataTransfer;
 using CommunityToolkit.WinUI;
 using OMniX.WinUI.Helpers.Xaml;
 using OMniX.WinUI.Models;
+using OMniX.WinUI.Services.AppManagement;
 using OMniX.WinUI.ViewModels;
 using OMniX.WinUI.ViewModels.SubVms;
 using Microsoft.UI.Xaml;
@@ -177,5 +178,12 @@ public sealed partial class CharactersPage : Page
     private void SortingComboBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         ViewModel.SortByCommand.Execute(e.AddedItems.OfType<CharactersViewModel.GridItemSortingMethod>());
+    }
+
+    private void GameFilterComboBox_OnSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        var option = e.AddedItems.OfType<CharacterLibraryService.FilterOption>().FirstOrDefault();
+        if (option is not null)
+            ViewModel.SelectGameFilterCommand.Execute(option);
     }
 }

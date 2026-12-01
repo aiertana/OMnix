@@ -244,6 +244,40 @@ public sealed class ApiGameBananaClient(
     }
 
     /// <inheritdoc />
+    /// <summary>
+    ///     游戏的最近动态流（apiv11 Game/{id}/Subfeed）。「本周最受欢迎」区块的数据源：
+    ///     混合 Mod / Question 等记录，调用方按 _sModelName == "Mod" 过滤。
+    /// </summary>
+    public async Task<ApiModSearchResult?> GetSubfeedAsync(int gameId, int page = 1, int perPage = 15,
+        CancellationToken cancellationToken = default)
+    {
+        var requestUrl = new Uri(
+            $"https://gamebanana.com/apiv11/Game/{gameId}/Subfeed?_nPage={page}&_nPerpage={perPage}");
+
+        using var response = await SendRequest(requestUrl, cancellationToken).ConfigureAwait(false);
+        await using var contentStream =
+            await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+
+        using var doc = await JsonDocument.ParseAsync(contentStream, cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+
+        // subfeed 返回裸数组（元素是记录），统一装回 ApiModSearchResult
+        ApiModSearchResult result;
+        if (doc.RootElement.ValueKind == JsonValueKind.Array)
+        {
+            result = new ApiModSearchResult
+            {
+                Records = doc.RootElement.Deserialize<List<ApiModSearchRecord>>() ?? []
+            };
+        }
+        else
+        {
+            result = doc.RootElement.Deserialize<ApiModSearchResult>() ?? new ApiModSearchResult();
+        }
+
+        return result;
+    }
+
     public async Task<ApiModSearchResult?> SearchModsAsync(int gameId, string? query, int page = 1, int perPage = 24,
         string? sort = null, int? categoryId = null, CancellationToken cancellationToken = default)
     {

@@ -656,6 +656,13 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
 
     private async Task RunDiscoveredAsync(PluginManifest plugin)
     {
+        // 二开：GameBanana 商店融进主窗口，点「浏览」直接去侧栏页，不再走激活器弹窗
+        if (plugin.Id.Equals("GameBananaStore", StringComparison.OrdinalIgnoreCase))
+        {
+            NavigateToGameBananaPage();
+            return;
+        }
+
         if (plugin.IsAction && !string.IsNullOrWhiteSpace(plugin.Entry))
         {
             var entry = Path.Combine(plugin.DirectoryPath, plugin.Entry);
@@ -1009,13 +1016,27 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     [RelayCommand]
     private void OpenDlss5Source() => _dependencies.OpenUrl(PluginDependencyService.KitRepoUrl);
 
-    /// <summary>GameBanana 商店卡主按钮：打开商店窗口（标识固定，重复点只聚焦同一个）。</summary>
+    /// <summary>
+    ///     GameBanana 商店卡主按钮：二开 —— 商店已融进主窗口侧栏「GameBanana」页，
+    ///     这里直接导航，不再弹独立窗口（插件 exe 的激活通道也走同一条导航）。
+    /// </summary>
     [RelayCommand]
     private void OpenGameBananaStore()
     {
-        var window = new Views.Dialogs.GameBananaStoreWindow();
-        _windowManager.CreateWindow(window, identifier: "GameBananaStore");
-        window.BringToFront();
+        NavigateToGameBananaPage();
+    }
+
+    internal static void NavigateToGameBananaPage()
+    {
+        try
+        {
+            App.GetService<OMniX.WinUI.Contracts.Services.INavigationService>()
+                .NavigateTo(typeof(ViewModels.GameBananaStoreVM).FullName!);
+        }
+        catch (Exception e)
+        {
+            Serilog.Log.Warning(e, "导航到 GameBanana 页失败");
+        }
     }
 
     /// <summary>Mod 修复器卡主按钮：本地没有就下载最新版，已经有了就打开插件文件夹。</summary>

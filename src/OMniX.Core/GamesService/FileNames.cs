@@ -28,5 +28,8 @@ public enum SupportedGames
     Endfield,
 
     /// <summary>异环 Neverness to Everness（XXMI 的 NEMI 包）</summary>
-    Neverness
+    Neverness,
+
+    /// <summary>蓝色星原：旅谣 Azur Promilia（APMI 模型导入器）</summary>
+    Promilia
 }

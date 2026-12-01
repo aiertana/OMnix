@@ -138,6 +138,7 @@
   <data name="CharVM_CatNpcs" xml:space="preserve"><value>NPC 列表</value></data>
   <data name="CharVM_CatObjects" xml:space="preserve"><value>物件列表</value></data>
   <data name="CharVM_CatWeapons" xml:space="preserve"><value>武器列表</value></data>
+  <data name="CharVM_CatOpenWorld" xml:space="preserve"><value>大世界</value></data>
   <data name="CharVM_NamePlaceholder" xml:space="preserve"><value>输入角色名字…</value></data>
   <data name="CharVM_NameLabel" xml:space="preserve"><value>角色名字</value></data>
   <data name="CharVM_ElementLabel" xml:space="preserve"><value>所属属性</value></data>

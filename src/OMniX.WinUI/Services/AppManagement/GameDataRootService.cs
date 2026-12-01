@@ -47,7 +47,13 @@ public sealed class GameDataRootService
         {
             var directory = new DirectoryInfo(CoreDirectory);
 
-            for (var i = 0; i < 5 && directory?.Parent is not null; i++)
+            // 二开：上限从 5 提到 10。Debug 构建的真实路径是
+            //   <仓库根>\src\OMniX.WinUI\bin\x64\Debug\net9.0-windows10.0.22621.0\
+            // 往上到仓库根要 7 级，5 级的循环在半路的 src\ 就停了 —— 于是 GamesDataRoot
+            // 变成不存在的 <仓库根>\src\GamesData，插件检测永远判「未安装」，
+            // GameBanana 商店页空下拉、列表加载不出来（状态栏写缺插件，用户一头雾水）。
+            // 中间那几级目录里不会有启动器 exe / GamesData / Core，多找几级不会误判。
+            for (var i = 0; i < 10 && directory?.Parent is not null; i++)
             {
                 directory = directory.Parent;
 

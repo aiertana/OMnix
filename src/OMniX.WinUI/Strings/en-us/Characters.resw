@@ -138,6 +138,7 @@
   <data name="CharVM_CatNpcs" xml:space="preserve"><value>NPC list</value></data>
   <data name="CharVM_CatObjects" xml:space="preserve"><value>Object list</value></data>
   <data name="CharVM_CatWeapons" xml:space="preserve"><value>Weapon list</value></data>
+  <data name="CharVM_CatOpenWorld" xml:space="preserve"><value>Open World</value></data>
   <data name="CharVM_NamePlaceholder" xml:space="preserve"><value>Enter a character name…</value></data>
   <data name="CharVM_NameLabel" xml:space="preserve"><value>Character name</value></data>
   <data name="CharVM_ElementLabel" xml:space="preserve"><value>Element</value></data>

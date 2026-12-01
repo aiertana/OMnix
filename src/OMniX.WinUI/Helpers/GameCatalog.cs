@@ -178,8 +178,29 @@ public static class GameCatalog
         KernelPackageUrl = string.Empty
     };
 
+    /// <summary>
+    ///     蓝色星原：旅谣（Azur Promilia）。模型导入器是独立于 XXMI 的 APMI，
+    ///     但目前同样按 <XXMI 根目录>\APMI\Mods 组织 Mod，配置页沿用 XXMI 模式。
+    /// </summary>
+    public static readonly GameDefinition Promilia = new()
+    {
+        Id = "Promilia",
+        Core = SupportedGames.Promilia,
+        AssetsFolder = "Promilia",
+        NameKey = "Game_Name_Promilia",
+        FallbackName = "蓝色星原",
+        DefaultLaunchMode = GameLaunchMode.Xxmi,
+        LauncherExeNames = ["launcher.exe", "Azur Promilia.exe"],
+        InstallFolderKeywords = ["promilia", "azur", "蓝色星原"],
+        GameProcessNames = ["AzurPromilia", "Promilia"],
+        ImporterExeNames = ["XXMI Launcher.exe", "3DMigoto Loader.exe"],
+        ImporterShortName = "APMI",
+        KernelPackageUrl = string.Empty
+    };
+
     /// <summary>外壳认识的内核。顺序即下拉与头像栏的展示顺序。</summary>
-    public static readonly IReadOnlyList<GameDefinition> All = [WuWa, ZZZ, GI, HSR, Endfield, Neverness];
+    public static readonly IReadOnlyList<GameDefinition> All =
+        [WuWa, ZZZ, GI, HSR, Endfield, Neverness, Promilia];
 
     public static GameDefinition? ById(string? id)
     {
@@ -195,6 +216,21 @@ public static class GameCatalog
 
     public static GameDefinition? ByCoreName(string? coreName) =>
         Enum.TryParse<SupportedGames>(coreName, true, out var core) ? ByCore(core) : null;
+
+    /// <summary>
+    ///     二开：下拉、切换确认框、游戏说明统一用的中文显示名。
+    ///     内部值仍然保持 SupportedGames 的英文枚举名（配置/存档都靠它），只改显示。
+    ///     刻意不随界面语言切换：用户明确要求列表里不要出现看不懂的英文。
+    /// </summary>
+    public static string DisplayName(string? coreName)
+    {
+        if (string.IsNullOrWhiteSpace(coreName))
+            return string.Empty;
+
+        return Enum.TryParse<SupportedGames>(coreName, true, out var core)
+            ? ByCore(core)?.FallbackName ?? coreName
+            : coreName;
+    }
 
     /// <summary>默认内核，任何时候都要保证能取到</summary>
     public static GameDefinition Fallback => WuWa;

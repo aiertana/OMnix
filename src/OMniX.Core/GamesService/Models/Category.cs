@@ -37,7 +37,7 @@ public class Category : ICategory
         return InternalName.Equals(other.InternalName);
     }
 
-    internal static ICategory CreateForCharacter()
+    public static ICategory CreateForCharacter()
     {
         var internalName = new InternalName("Character");
 
@@ -63,6 +63,18 @@ public class Category : ICategory
         var internalName = new InternalName("Weapon");
 
         return new Category(internalName, ModCategory.Weapons, "武器", "武器", typeof(IWeapon));
+    }
+
+    /// <summary>
+    ///     二开：侧栏把「物件列表 / 武器列表」合并成一个「大世界」入口用的虚拟分类。
+    ///     它只用于导航和列表展示，不写进 Mod 目录、也不进 GetCategories()，
+    ///     每个条目自己的 ModCategory 仍然是 Object / Weapons。
+    /// </summary>
+    public static ICategory CreateForOpenWorld()
+    {
+        var internalName = new InternalName("OpenWorld");
+
+        return new Category(internalName, ModCategory.Object, "大世界", "大世界", typeof(IModdableObject));
     }
 
     internal static ICategory CreateDefaultCustom()

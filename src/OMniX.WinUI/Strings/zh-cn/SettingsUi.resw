@@ -368,10 +368,10 @@ OMniX 目录里其它文件一个都不会删。装完 OMniX 会自己重新打�
     <value>切换语言并重启</value>
   </data>
   <data name="LoaderPathResetHad" xml:space="preserve">
-    <value>记下的启动程序已清掉，下次会按「XXMI 文件夹」重新识别</value>
+    <value>记下的启动程序已清掉，下次会按「启动器文件夹」重新识别</value>
   </data>
   <data name="LoaderPathResetNone" xml:space="preserve">
-    <value>当前没有记下的启动程序，下次会按「XXMI 文件夹」重新识别</value>
+    <value>当前没有记下的启动程序，下次会按「启动器文件夹」重新识别</value>
   </data>
   <data name="LoaderPathResetTitle" xml:space="preserve">
     <value>已重置启动器路径</value>
@@ -688,7 +688,7 @@ OMniX 目录里其它文件一个都不会删。装完 OMniX 会自己重新打�
   <data name="Cmd_ShellExecuteTip.ToolTipService.ToolTip" xml:space="preserve"><value>交给操作系统去拉起程序（ShellExecute）</value></data>
   <data name="Cmd_NewWindowTip.ToolTipService.ToolTip" xml:space="preserve"><value>勾上会在单独的窗口里跑（暂不可用）</value></data>
   <data name="LaunchModeTitle" xml:space="preserve"><value>启动方式</value></data>
-  <data name="LaunchModeDesc" xml:space="preserve"><value>程序会自动找这个游戏的启动器。找不到就点「手动添加」自己选一个 exe，官方的、第三方的都行。</value></data>
+  <data name="LaunchModeDesc" xml:space="preserve"><value>左下角蓝色的「启动游戏」按钮会按这里选的方式拉起游戏。默认自动识别启动器；识别不到就点本卡片里的「手动添加」按钮自己选一个 exe，官方的、第三方的都行。</value></data>
   <data name="LaunchModeAuto" xml:space="preserve"><value>自动（跟随游戏默认）</value></data>
   <data name="LaunchModeOfficial" xml:space="preserve"><value>官方启动器</value></data>
   <data name="LaunchModeXxmi" xml:space="preserve"><value>XXMI 启动器</value></data>
@@ -697,10 +697,15 @@ OMniX 目录里其它文件一个都不会删。装完 OMniX 会自己重新打�
   <data name="LaunchStatusManual" xml:space="preserve"><value>用的是你手动指定的启动器</value></data>
   <data name="LaunchStatusAuto" xml:space="preserve"><value>自动识别到的，点左下角「启动游戏」就会用它</value></data>
   <data name="LaunchNotFound" xml:space="preserve"><value>没找到</value></data>
-  <data name="LaunchNotFoundHint" xml:space="preserve"><value>自动识别没找到启动器，可以点「手动添加」自己指定一个 exe</value></data>
+  <data name="LaunchNotFoundHint" xml:space="preserve"><value>自动识别没找到启动器。点本卡片里的「手动添加」按钮指定一个 exe，之后点左下角「启动游戏」就会用它</value></data>
   <data name="LaunchRedetectButton.Content" xml:space="preserve"><value>重新识别</value></data>
   <data name="LaunchBrowseButton.Content" xml:space="preserve"><value>手动添加</value></data>
   <data name="LaunchClearButton.Content" xml:space="preserve"><value>清除手动指定</value></data>
+  <data name="LocalAddEmptyTitle" xml:space="preserve"><value>还没填路径</value></data>
+  <data name="LocalAddEmptyBody" xml:space="preserve"><value>先在上面的「启动器文件夹」或「Mods 文件夹」框里填好路径，再点「本地添加」。</value></data>
+  <data name="LocalAddTitle" xml:space="preserve"><value>把这两个路径存到本地？</value></data>
+  <data name="LocalAddPrimary" xml:space="preserve"><value>保存并重启</value></data>
+  <data name="LocalAddSavedTitle" xml:space="preserve"><value>路径已保存到本地，正在重启…</value></data>
   <data name="DataRootTitle" xml:space="preserve"><value>数据目录</value></data>
   <data name="DataRootDesc" xml:space="preserve"><value>游戏数据按游戏分开放在这里。想挪到别的盘就改下面的路径。</value></data>
   <data name="MigrateButton.Content" xml:space="preserve"><value>迁移 C 盘旧数据</value></data>

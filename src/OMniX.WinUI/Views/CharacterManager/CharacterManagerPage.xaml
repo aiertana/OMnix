@@ -63,8 +63,21 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
+            <ComboBox
+                MinWidth="130"
+                Margin="0,0,12,0"
+                VerticalAlignment="Bottom"
+                DisplayMemberPath="Name"
+                ItemsSource="{x:Bind ViewModel.GameFilters, Mode=OneWay}"
+                PlaceholderText="全部游戏"
+                SelectedItem="{x:Bind ViewModel.SelectedGameFilter, Mode=TwoWay}"
+                SelectionChanged="GameFilterComboBox_OnSelectionChanged"
+                Style="{ThemeResource OmniXComboBoxStyle}"
+                ToolTipService.ToolTip="按游戏筛选角色" />
+
             <AutoSuggestBox
                 x:Name="CharacterSearchBox"
+                Grid.Column="1"
                 MinWidth="320"
                 HorizontalAlignment="Left"
                 Header="搜索角色（也可以输入新名字，再点右边 + 新建）"
@@ -110,18 +123,36 @@
                 </AutoSuggestBox.ItemTemplate>
             </AutoSuggestBox>
 
-            <Button
+            <StackPanel
                 Grid.Column="2"
                 Margin="16,0,0,0"
                 VerticalAlignment="Bottom"
-                Command="{x:Bind ViewModel.OpenCreateCharacterFormCommand}"
-                ToolTipService.ToolTip="新建角色"
-                l:Uids.Uid="/CharacterManager/CharMgr_NewCharButton">
-                <FontIcon Glyph="&#xE710;" />
-            </Button>
+                HorizontalAlignment="Right"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button
+                    Command="{x:Bind ViewModel.OrganizeModsCommand}"
+                    Content="整理角色"
+                    ToolTipService.ToolTip="把没归到任何角色的 Mod 批量归档到指定角色" />
+                <Button
+                    Command="{x:Bind ViewModel.OpenCreateCharacterFormCommand}"
+                    ToolTipService.ToolTip="新建角色"
+                    l:Uids.Uid="/CharacterManager/CharMgr_NewCharButton">
+                    <FontIcon Glyph="&#xE710;" />
+                </Button>
+            </StackPanel>
 
         </Grid>
 
+
+        <TextBlock
+            Grid.Row="2"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            FontSize="18"
+            Foreground="{ThemeResource OmniXTextSecondaryBrush}"
+            Text="{x:Bind ViewModel.EmptyCharactersHint, Mode=OneWay}"
+            Visibility="{x:Bind ViewModel.IsEmptyCharacters, Mode=OneWay, Converter={StaticResource BoolToVisibleConverter}}" />
 
         <!--  二开：没选角色时铺开所有角色的头像，点一下直接进编辑页  -->
         <GridView

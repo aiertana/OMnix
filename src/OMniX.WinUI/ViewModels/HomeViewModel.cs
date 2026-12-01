@@ -37,6 +37,7 @@ public partial class HomeViewModel : ObservableRecipient, INavigationAware
     private readonly GameKernelService _kernel;
     private readonly IWindowManagerService _windowManagerService;
     private readonly ILanguageLocalizer _localizer;
+    private readonly CharacterLibraryService _characterLibrary;
 
     /// <summary>二开：游戏资源包根目录（GamesData）</summary>
     private readonly GameDataRootService _dataRoot;
@@ -79,10 +80,11 @@ public partial class HomeViewModel : ObservableRecipient, INavigationAware
         LifeCycleService lifeCycleService, NotificationManager notificationManager,
         GameLaunchService gameLaunchService, GameKernelService kernel,
         IWindowManagerService windowManagerService, ILanguageLocalizer localizer,
-        GameDataRootService dataRoot)
+        GameDataRootService dataRoot, CharacterLibraryService characterLibrary)
     {
         _navigationService = navigationService;
         _gameService = gameService;
+        _characterLibrary = characterLibrary;
         _localSettingsService = localSettingsService;
         _selectedGameService = selectedGameService;
         _genshinProcessManager = genshinProcessManager;
@@ -434,6 +436,9 @@ public partial class HomeViewModel : ObservableRecipient, INavigationAware
         try
         {
             IsBusy = true;
+
+            // 角色页下次打开就自动筛到刚切过去的游戏；不依赖那款游戏有没有配好 Mod 目录
+            await _characterLibrary.SetPendingGameFilterAsync(target.Id);
 
             // 重启要花点时间，先给个进度条，别让玩家以为卡死了
             await RunWithProgressAsync(

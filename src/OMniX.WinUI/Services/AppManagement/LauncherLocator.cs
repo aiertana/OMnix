@@ -34,10 +34,17 @@ public static class LauncherLocator
         "unins", "crash", "setup", "updater", "update", "elevator", "vc_redist", "dxwebsetup", "dotnet"
     ];
 
-    public static string? FindLauncherExecutable(string? launcherRootFolder)
+    public static string? FindLauncherExecutable(string? launcherRootFolder,
+        IEnumerable<string>? expectedExeNames = null)
     {
         if (launcherRootFolder.IsNullOrEmpty() || !Directory.Exists(launcherRootFolder))
             return null;
+
+        var expectedNames = expectedExeNames?
+                                .Where(n => !string.IsNullOrWhiteSpace(n))
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToArray()
+                            ?? [];
 
         var candidates = new List<string>();
 
@@ -55,7 +62,16 @@ public static class LauncherLocator
 
         candidates = candidates.Where(candidate => !IsIgnored(candidate)).Distinct().ToList();
 
-        // 优先选择名字里带 launcher / xxmi 的可执行文件
+        // 每个游戏有自己的启动器 exe 清单，按 Schema 精确识别优先
+        if (expectedNames.Length > 0)
+        {
+            var expected = candidates.FirstOrDefault(candidate =>
+                expectedNames.Contains(Path.GetFileName(candidate), StringComparer.OrdinalIgnoreCase));
+            if (expected is not null)
+                return expected;
+        }
+
+        // 然后才是名字里带 launcher / xxmi 的可执行文件
         return candidates
             .Select(candidate => (Path: candidate, Rank: GetPreferredNameRank(candidate)))
             .OrderBy(candidate => candidate.Rank)

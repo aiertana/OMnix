@@ -29,6 +29,18 @@ public static class GameBananaProxy
     /// <summary>手动模式下的代理地址，形如 http://127.0.0.1:7890。</summary>
     public static string ManualUrl { get; set; } = "";
 
+    // 二开：静态构造保证「这个类被用到之前，一定先从磁盘读回用户设置」。
+    // 以前 Load() 只有商店的设置对话框知道，全程序没有任何一处调用它 ——
+    // 重启之后 Mode 永远回落成 None（直连），用户在对话框里选了「跟随系统」
+    // 也只是存进了 json，程序根本不读。而这台机器直连 gamebanana.com 是不通的
+    // （加速器挂在系统代理上），于是商店页下拉空白、列表永远加载不出来。
+    static GameBananaProxy()
+    {
+        Load();
+        Logger.Information("GameBananaProxy 设置已加载: Mode={Mode}, ManualUrl={Url}, 系统代理={Sys}",
+            Mode, ManualUrl, GetSystemProxyUri());
+    }
+
     /// <summary>当前生效的代理地址；没启用代理返回 null。</summary>
     public static Uri? GetProxyUri() => Mode switch
     {

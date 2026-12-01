@@ -156,7 +156,7 @@
     Foreground="{ThemeResource OmniXTextPrimaryBrush}"
     IsTextSelectionEnabled="True"
     Style="{ThemeResource BodyTextBlockStyle}"
-    Text="选择启动器所在的文件夹即可，例如 D:\mod\XXMI Launcher。OMniX 会自动识别其中的启动程序（如 Resources\Bin\XXMI Launcher.exe）并推导 Mods 文件夹（如 WWMI\Mods）。"
+    Text="{x:Bind ViewModel.LauncherDescriptionText, Mode=OneWay}"
     l:Uids.Uid="/HomePreset/Startup_LauncherFolderHint"
     TextWrapping="WrapWholeWords"/>
                             <TextBlock
@@ -195,13 +195,13 @@
 
                     <!--  启动器文件夹（原 3Dmigoto 文件夹）  -->
                     <controls:FolderSelector
-    Title="启动器文件夹"
+    Title="{x:Bind ViewModel.LauncherFolderLabel, Mode=OneWay}"
     l:Uids.Uid="/HomePreset/Startup_LauncherFolderSelector"
     Margin="4,8,4,8"
     BrowseCommand="{x:Bind ViewModel.BrowseLauncherFolderCommand}"
-    Footer="例如：D:\mod\XXMI Launcher"
+    Footer="{x:Bind ViewModel.LauncherFolderHint, Mode=OneWay}"
     PathChangedEvent="LauncherFolder_OnPathChangedEvent"
-    PlaceHolderText="选择包含 XXMI Launcher.exe 等启动器程序的文件夹"
+    PlaceHolderText="{x:Bind ViewModel.LauncherFolderPlaceholder, Mode=OneWay}"
     SelectedFolderValue="{x:Bind ViewModel.PathToGIMIFolderPicker.Path, Mode=TwoWay}"
     ValidationErrorText="{x:Bind ViewModel.PathToGIMIFolderPicker.ValidationMessages, Mode=OneWay}"/>
 
@@ -217,7 +217,7 @@
 
                     <!--  Mods 文件夹  -->
                     <controls:FolderSelector
-    Title="Mods 文件夹"
+    Title="{x:Bind ViewModel.ModsFolderLabel, Mode=OneWay}"
     l:Uids.Uid="/HomePreset/Startup_ModsFolderSelector"
     Margin="4,8,4,8"
     BrowseCommand="{x:Bind ViewModel.BrowseModsFolderCommand}"
@@ -247,7 +247,8 @@
     Margin="12,0,12,0"
     Content="重新整理 Mods"
     l:Uids.Uid="/HomePreset/Startup_ReorganizeCheckBox"
-    IsChecked="{x:Bind ViewModel.ReorganizeModsOnStartup, Mode=TwoWay}"/>
+    IsChecked="{x:Bind ViewModel.ReorganizeModsOnStartup, Mode=TwoWay}"
+    Visibility="{x:Bind ViewModel.ShowReorganizeOption, Mode=OneWay, Converter={StaticResource BoolToVisibleConverter}}"/>
 
                         <Button Background="Transparent" CornerRadius="8">
                             <Button.Flyout>

@@ -496,7 +496,9 @@
     },
     {
         "Keys":  [
-                     "Carlotta"
+                     "Carlotta",
+                     "柯莱塔",
+                     "珂莱塔"
                  ],
         "ReleaseDate":  "2025-01-02T00:00:00",
         "Image":  "Carlotta.png",
@@ -516,7 +518,7 @@
                             }
                         ],
         "InternalName":  "Carlotta",
-        "DisplayName":  "柯莱塔"
+        "DisplayName":  "珂莱塔"
     },
     {
         "Keys":  [

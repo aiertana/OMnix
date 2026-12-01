@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using System.Text.Json;
 using OMniX.Core.GamesService.Interfaces;
 using OMniX.Core.GamesService.JsonModels;
 using OMniX.Core.Helpers;
@@ -11,6 +12,7 @@ public class Character : ICharacter, IEquatable<Character>
 {
     private Uri? _imageUri;
     public ICategory ModCategory { get; } = Category.CreateForCharacter();
+    public string GameId { get; set; } = string.Empty;
     public InternalName InternalName { get; init; } = null!;
     public string ModFilesName { get; set; } = string.Empty;
     public bool IsMultiMod { get; set; }
@@ -40,6 +42,26 @@ public class Character : ICharacter, IEquatable<Character>
     public override string ToString()
     {
         return $"{DisplayName} ({InternalName})";
+    }
+
+    /// <summary>
+    ///     从某个游戏的 characters.json 直接建角色，供全局角色库使用。
+    ///     不依赖该游戏是否完成 Mod 配置，也不需要 regions / elements / classes 这些 Mod 侧数据。
+    /// </summary>
+    public static ICharacter CreateFromLibraryJson(string gameId, string jsonText, string imageFolder)
+    {
+        var jsonCharacter = JsonSerializer.Deserialize<JsonCharacter>(jsonText, new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        }) ?? throw new InvalidJsonConfigException("Character json is empty");
+
+        var character = FromJson(jsonCharacter)
+            .SetRegion(Array.Empty<IRegion>())
+            .SetClass(Array.Empty<IGameClass>())
+            .SetElement(Array.Empty<IGameElement>())
+            .CreateCharacter(imageFolder: imageFolder);
+        character.GameId = gameId;
+        return character;
     }
 
     internal static CharacterBuilder FromJson(JsonCharacter jsonCharacter, bool isCustomObject = false)
@@ -164,6 +186,7 @@ public class Character : ICharacter, IEquatable<Character>
         return new Character
         {
             InternalName = internalName ?? InternalName,
+            GameId = GameId,
             ModFilesName = ModFilesName,
             DisplayName = DisplayName,
             IsMultiMod = IsMultiMod,

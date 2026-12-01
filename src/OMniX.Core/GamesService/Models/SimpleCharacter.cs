@@ -17,6 +17,7 @@ public sealed class SimpleCharacter(
     DateTime? releaseDate) : ICharacter
 {
     public string DisplayName { get; set; } = displayName;
+    public string GameId { get; set; } = string.Empty;
     public InternalName InternalName { get; init; } = new(internalName);
     public string ModFilesName { get; set; } = modFilesName;
     public bool IsMultiMod { get; set; }

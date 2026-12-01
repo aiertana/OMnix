@@ -44,7 +44,7 @@ public sealed class GameBananaCoreService(
     public async Task<ApiModSearchResult?> SearchModsAsync(int gameId, string? query, int page = 1,
         int perPage = 24, string? sort = null, int? categoryId = null, CancellationToken ct = default)
     {
-        var key = $"{gameId}|{query ?? ""}|{page}|{perPage}|{sort ?? ""}|{categoryId?.ToString() ?? ""}";
+        var key = SearchSnapshotKey(gameId, query, page, perPage, sort, categoryId);
         var snapshot = LoadSnapshot(key);
 
         try
@@ -65,9 +65,106 @@ public sealed class GameBananaCoreService(
         }
     }
 
-    private static readonly string SnapshotDirectory = Path.Combine(
+    /// <summary>
+    ///     二开：「本周最受欢迎」区块 —— 拉游戏最近动态（Subfeed，外网慢所以只拉 3 页），
+    ///     只留 Mod 记录，按浏览量降序取前若干个。
+    ///     GB apiv11 没有公开的周榜排序（Generic_Time / BestOf 都不存在），
+    ///     这是客户端侧的近似实现。结果缓存 30 分钟，页面秒显。
+    /// </summary>
+    public async Task<IReadOnlyList<ApiModSearchRecord>> GetWeeklyPopularAsync(
+        int gameId, int limit = 12, int feedPages = 3, CancellationToken ct = default)
+    {
+        var cached = LoadWeeklySnapshot(gameId);
+        if (cached is { Count: > 0 })
+        {
+            return cached;
+        }
+
+        var records = new List<ApiModSearchRecord>();
+        for (var page = 1; page <= feedPages; page++)
+        {
+            var feed = await CreateApiGameBananaClient()
+                .GetSubfeedAsync(gameId, page, 15, ct).ConfigureAwait(false);
+            if (feed is null || feed.Records.Count == 0)
+            {
+                break;
+            }
+
+            records.AddRange(feed.Records.Where(r => r.ModelName == "Mod" && r.Id > 0));
+        }
+
+        var popular = records
+            .DistinctBy(r => r.Id)
+            .OrderByDescending(r => r.ViewCount ?? 0)
+            .ThenByDescending(r => r.LikeCount ?? 0)
+            .Take(limit)
+            .ToList();
+
+        SaveWeeklySnapshot(gameId, popular);
+        return popular;
+    }
+
+    /// <summary>周榜快照：30 分钟过期。</summary>
+    private static string WeeklySnapshotPath(int gameId) =>
+        Path.Combine(CacheRootDirectory, "snapshots", $"weekly_{gameId}.json");
+
+    private static List<ApiModSearchRecord>? LoadWeeklySnapshot(int gameId)
+    {
+        try
+        {
+            var path = WeeklySnapshotPath(gameId);
+            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(30))
+            {
+                return null;
+            }
+            return JsonSerializer.Deserialize<List<ApiModSearchRecord>>(File.ReadAllText(path));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void SaveWeeklySnapshot(int gameId, List<ApiModSearchRecord> records)
+    {
+        try
+        {
+            Directory.CreateDirectory(SnapshotDirectory);
+            File.WriteAllText(WeeklySnapshotPath(gameId), JsonSerializer.Serialize(records));
+        }
+        catch (Exception e)
+        {
+            Log.ForContext<GameBananaCoreService>().Debug(e, "GameBanana 周榜快照写入失败");
+        }
+    }
+
+    /// <summary>
+    ///     二开：「打开秒显」用的缓存读取 —— 只读磁盘快照、不发网络请求。
+    ///     页面打开时先用它渲染上次的数据，再后台调 <see cref="SearchModsAsync"/> 刷新。
+    /// </summary>
+    public ApiModSearchResult? TryGetCachedSearch(int gameId, string? query, int page = 1,
+        int perPage = 24, string? sort = null, int? categoryId = null)
+    {
+        try
+        {
+            return LoadSnapshot(SearchSnapshotKey(gameId, query, page, perPage, sort, categoryId));
+        }
+        catch (Exception e)
+        {
+            _logger.Debug(e, "GameBanana 快照读取失败");
+            return null;
+        }
+    }
+
+    private static string SearchSnapshotKey(int gameId, string? query, int page, int perPage,
+        string? sort, int? categoryId) =>
+        $"{gameId}|{query ?? ""}|{page}|{perPage}|{sort ?? ""}|{categoryId?.ToString() ?? ""}";
+
+    private static readonly string CacheRootDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "OMniX", "GameBananaStore", "snapshots");
+        "OMniX", "GameBananaStore");
+
+    private static readonly string SnapshotDirectory = Path.Combine(CacheRootDirectory, "snapshots");
 
     private static string SnapshotPath(string key)
     {
@@ -106,8 +203,48 @@ public sealed class GameBananaCoreService(
         }
     }
 
+    /// <summary>分类快照：磁盘保留 7 天，给「打开秒显」用。</summary>
+    private static string CategorySnapshotPath(string key)
+    {
+        var fileName = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(key)))[..16] + ".json";
+        return Path.Combine(CacheRootDirectory, "categories", fileName);
+    }
+
+    private static List<GbCategoryItem>? LoadCategorySnapshot(string key)
+    {
+        try
+        {
+            var path = CategorySnapshotPath(key);
+            if (!File.Exists(path) || DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromDays(7))
+            {
+                return null;
+            }
+            return JsonSerializer.Deserialize<List<GbCategoryItem>>(File.ReadAllText(path));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void SaveCategorySnapshot(string key, IReadOnlyList<GbCategoryItem> items)
+    {
+        try
+        {
+            var path = CategorySnapshotPath(key);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(items.ToList()));
+        }
+        catch (Exception e)
+        {
+            Log.ForContext<GameBananaCoreService>().Debug(e, "GameBanana 分类快照写入失败");
+        }
+    }
+
     /// <summary>
-    ///     游戏的根分类（Skins / UI 等）。结果缓存 10 分钟。
+    ///     游戏的根分类（Skins / UI 等）。内存 10 分钟 + 磁盘长期快照：
+    ///     外网慢，页面打开时先用磁盘那份把分类行画出来，再后台刷新覆盖。
     /// </summary>
     public async Task<IReadOnlyList<GbCategoryItem>> GetRootCategoriesAsync(int gameId, CancellationToken ct = default)
     {
@@ -118,14 +255,29 @@ public sealed class GameBananaCoreService(
             return cached;
         }
 
-        var apiGameBananaClient = CreateApiGameBananaClient();
-        var items = await apiGameBananaClient.GetRootCategoriesAsync(gameId, ct).ConfigureAwait(false);
-        _cache.Set(cacheKey, items.ToList());
-        return items;
+        var snapshot = LoadCategorySnapshot(cacheKey);
+        if (snapshot is not null)
+        {
+            _cache.Set(cacheKey, snapshot);
+        }
+
+        try
+        {
+            var apiGameBananaClient = CreateApiGameBananaClient();
+            var items = await apiGameBananaClient.GetRootCategoriesAsync(gameId, ct).ConfigureAwait(false);
+            _cache.Set(cacheKey, items.ToList());
+            SaveCategorySnapshot(cacheKey, items);
+            return items;
+        }
+        catch when (snapshot is not null)
+        {
+            // 网络失败但有旧快照：分类行照常显示，保证商店可用
+            return snapshot;
+        }
     }
 
     /// <summary>
-    ///     根分类下的子分类（如 Skins 下的各角色）。结果缓存 10 分钟。
+    ///     根分类下的子分类（如 Skins 下的各角色）。缓存策略同根分类。
     /// </summary>
     public async Task<IReadOnlyList<GbCategoryItem>> GetSubCategoriesAsync(int categoryId, CancellationToken ct = default)
     {
@@ -136,19 +288,96 @@ public sealed class GameBananaCoreService(
             return cached;
         }
 
-        var apiGameBananaClient = CreateApiGameBananaClient();
-        var items = await apiGameBananaClient.GetSubCategoriesAsync(categoryId, ct).ConfigureAwait(false);
-        _cache.Set(cacheKey, items.ToList());
-        return items;
+        var snapshot = LoadCategorySnapshot(cacheKey);
+        if (snapshot is not null)
+        {
+            _cache.Set(cacheKey, snapshot);
+        }
+
+        try
+        {
+            var apiGameBananaClient = CreateApiGameBananaClient();
+            var items = await apiGameBananaClient.GetSubCategoriesAsync(categoryId, ct).ConfigureAwait(false);
+            _cache.Set(cacheKey, items.ToList());
+            SaveCategorySnapshot(cacheKey, items);
+            return items;
+        }
+        catch when (snapshot is not null)
+        {
+            return snapshot;
+        }
     }
 
     /// <summary>
     ///     下载网络图片字节（缩略图/头像/分类图标统一走这里，带上代理与限流重试）。
+    ///     三级缓存：进程内字典（VM 层）→ 磁盘 → 网络；下载成功落盘，
+    ///     同一 URL 的并发请求合并成一次，翻页/重进页面时秒出图。
     /// </summary>
     public async Task<byte[]> DownloadImageAsync(string url, CancellationToken ct = default)
     {
+        var cached = LoadImageCache(url);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var inFlight = _imageDownloads.GetOrAdd(url, FetchAndCacheImageAsync);
+        try
+        {
+            return await inFlight.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (inFlight.IsCompleted)
+            {
+                _imageDownloads.TryRemove(url, out _);
+            }
+        }
+    }
+
+    private readonly ConcurrentDictionary<string, Task<byte[]>> _imageDownloads = new();
+
+    private async Task<byte[]> FetchAndCacheImageAsync(string url)
+    {
         var apiGameBananaClient = CreateApiGameBananaClient();
-        return await apiGameBananaClient.GetImageAsync(url, ct).ConfigureAwait(false);
+        var bytes = await apiGameBananaClient.GetImageAsync(url).ConfigureAwait(false);
+        SaveImageCache(url, bytes);
+        return bytes;
+    }
+
+    private static readonly string ImageCacheDirectory = Path.Combine(CacheRootDirectory, "images");
+
+    private static string ImageCachePath(string url)
+    {
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(url))).ToLowerInvariant();
+        return Path.Combine(ImageCacheDirectory, hash + ".img");
+    }
+
+    private static byte[]? LoadImageCache(string url)
+    {
+        try
+        {
+            var path = ImageCachePath(url);
+            return File.Exists(path) ? File.ReadAllBytes(path) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void SaveImageCache(string url, byte[] bytes)
+    {
+        try
+        {
+            Directory.CreateDirectory(ImageCacheDirectory);
+            File.WriteAllBytes(ImageCachePath(url), bytes);
+        }
+        catch (Exception e)
+        {
+            Log.ForContext<GameBananaCoreService>().Debug(e, "GameBanana 图片缓存写入失败");
+        }
     }
 
     /// <summary>

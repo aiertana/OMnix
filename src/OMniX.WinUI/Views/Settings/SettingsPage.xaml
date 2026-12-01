@@ -16,6 +16,12 @@
     <Page.Resources>
         <xaml1:EnumToBooleanConverter x:Key="EnumToBooleanConverter" />
         <xaml1:BoolToVisibleConverter x:Key="BoolToVisibleConverter" />
+        <xaml1:GameDisplayNameConverter x:Key="GameDisplayNameConverter" />
+
+        <!--  二开：下拉内部值是英文枚举名，界面只显示中文  -->
+        <DataTemplate x:Key="GameNameItemTemplate">
+            <TextBlock Text="{Binding Converter={StaticResource GameDisplayNameConverter}}" />
+        </DataTemplate>
 
         <!--  ===== 二开：统一卡片外观  =====  -->
         <Style x:Key="SettingCardStyle" TargetType="Border">
@@ -325,10 +331,11 @@
 
                         <StackPanel>
                             <TextBlock Style="{StaticResource CardTitleStyle}" Text="游戏" l:Uids.Uid="/Settings/GameSelectorSectionHeader"/>
+                            <!--  二开：说明跟当前选中的游戏联动，全中文；不走 Uid 覆盖，否则会被 resw 写死成鸣潮  -->
                             <TextBlock
                                 Style="{StaticResource CardDescStyle}"
-                                Text="OMniX 目前支持《鸣潮》(Wuthering Waves)，每个游戏的设置分开保存"
-                                l:Uids.Uid="/Settings/GameSelectorTitle" />
+                                Text="{x:Bind ViewModel.SelectedGame, Mode=OneWay, Converter={StaticResource GameDisplayNameConverter}, ConverterParameter=description}"
+                                TextWrapping="Wrap" />
                         </StackPanel>
 
                         <ComboBox
@@ -336,6 +343,7 @@
                             Grid.Column="1"
                             MinWidth="180"
                             VerticalAlignment="Center"
+                            ItemTemplate="{StaticResource GameNameItemTemplate}"
                             ItemsSource="{x:Bind ViewModel.Games}"
                             SelectedItem="{x:Bind ViewModel.SelectedGame, Mode=TwoWay}"
                             SelectionChanged="GameSelectorComboBox_OnSelectionChanged"
@@ -350,7 +358,7 @@
                         <TextBlock Style="{StaticResource CardTitleStyle}" Text="启动方式" l:Uids.Uid="/SettingsUi/LaunchModeTitle" />
                         <TextBlock
                             Style="{StaticResource CardDescStyle}"
-                            Text="程序会自动找这个游戏的启动器。找不到就点「手动添加」自己选一个 exe，官方的、第三方的都行。"
+                            Text="左下角蓝色的「启动游戏」按钮会按这里选的方式拉起游戏。默认自动识别启动器；识别不到就点本卡片里的「手动添加」按钮自己选一个 exe，官方的、第三方的都行。"
                             TextWrapping="WrapWholeWords"
                             l:Uids.Uid="/SettingsUi/LaunchModeDesc" />
 
@@ -473,13 +481,21 @@
                 </Border>
 
                 <Border Style="{StaticResource SettingCardStyle}">
-                    <controls:FolderSelector
-                        BrowseCommand="{x:Bind ViewModel.BrowseGimiFolderCommand}"
-                        PathChangedEvent="GimiFolder_OnPathChangedEvent"
-                        SelectedFolderValue="{x:Bind ViewModel.PathToGIMIFolderPicker.Path, Mode=TwoWay}"
-                        Title="启动器文件夹"
-                        ValidationErrorText="{x:Bind ViewModel.PathToGIMIFolderPicker.ValidationMessages, Mode=OneWay}"
-                        l:Uids.Uid="/Settings/3dmigotoFolderSelector"/>
+                    <StackPanel Spacing="8">
+                        <controls:FolderSelector
+                            BrowseCommand="{x:Bind ViewModel.BrowseGimiFolderCommand}"
+                            PathChangedEvent="GimiFolder_OnPathChangedEvent"
+                            SelectedFolderValue="{x:Bind ViewModel.PathToGIMIFolderPicker.Path, Mode=TwoWay}"
+                            Title="启动器文件夹"
+                            ValidationErrorText="{x:Bind ViewModel.PathToGIMIFolderPicker.ValidationMessages, Mode=OneWay}"
+                            l:Uids.Uid="/Settings/3dmigotoFolderSelector"/>
+
+                        <!--  二开：识别错了不用等重新识别，这里说清楚怎么手动把路径加进本地配置  -->
+                        <TextBlock
+                            Style="{StaticResource CardDescStyle}"
+                            Text="自动识别可能认错路径。可以直接在框里粘贴正确路径，或点「浏览」重新选，改完点下面的「保存路径」；不想等识别就点「本地添加」，把当前路径直接写进本地配置。"
+                            TextWrapping="WrapWholeWords" />
+                    </StackPanel>
                 </Border>
 
                 <Border Style="{StaticResource SettingCardStyle}">
@@ -504,6 +520,10 @@
                                 Content="保存路径"
                                 ToolTipService.ToolTip="更新文件夹路径"
                                 l:Uids.Uid="/SettingsUi/SavePathsButton"/>
+                            <Button
+                                Command="{x:Bind ViewModel.AddLocalPathsCommand}"
+                                Content="本地添加"
+                                ToolTipService.ToolTip="跳过自动识别的校验，把框里手填的路径直接写进当前游戏的本地配置" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

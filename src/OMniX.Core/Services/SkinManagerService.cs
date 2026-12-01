@@ -716,7 +716,28 @@ public sealed class SkinManagerService : ISkinManagerService
         }
     }
 
-    public ICharacterModList GetCharacterModList(IModdableObject character) => GetCharacterModList(character.InternalName);
+    /// <summary>
+    ///     二开：角色库里有别的游戏的角色，当前 GameService 里不一定有它。
+    ///     这里直接用传进来的角色对象补建列表，别再回 GameService 查一遍，
+    ///     否则切到「全部游戏」时角色页会因为找不到角色直接整页加载失败。
+    /// </summary>
+    public ICharacterModList GetCharacterModList(IModdableObject character)
+    {
+        var existing = _characterModLists.FirstOrDefault(x => x.Character.InternalNameEquals(character.InternalName));
+        if (existing is not null)
+            return existing;
+
+        lock (_modListLock)
+        {
+            var again = _characterModLists.FirstOrDefault(x => x.Character.InternalNameEquals(character.InternalName));
+            if (again is not null)
+                return again;
+
+            var created = new CharacterModList(character, GetCharacterModFolderPath(character), logger: _logger);
+            _characterModLists.Add(created);
+            return created;
+        }
+    }
 
 
     public ICharacterModList? GetCharacterModListOrDefault(string internalName) =>
@@ -1095,7 +1116,7 @@ public sealed class SkinManagerService : ISkinManagerService
             return standardPath;
 
         // 二开：兼容各种旧位置。按优先级探测，有内容的就用，避免迁移后 Mod 消失。
-        var candidates = new[]
+        var candidates = new List<string>
         {
             // Mods\rover（更早的根目录老位置）
             Path.Combine(_activeModsFolder.FullName, character.InternalName.ToString()),
@@ -1104,6 +1125,24 @@ public sealed class SkinManagerService : ISkinManagerService
             // Mods\角色\漂泊者
             Path.Combine(_activeModsFolder.FullName, "角色", GetCharacterFolderName(character))
         };
+
+        // 改过名字的角色（柯莱塔→珂莱塔等）：旧名字还在 Keys 里，
+        // 也按旧名字找一次，别让已有 Mod 在改名后从列表里消失。
+        if (character is ICharacter characterWithKeys)
+        {
+            foreach (var key in characterWithKeys.Keys)
+            {
+                if (string.IsNullOrWhiteSpace(key))
+                    continue;
+
+                var alias = ModFolderHelpers.SanitizeFolderName(key);
+                if (string.IsNullOrWhiteSpace(alias))
+                    continue;
+
+                candidates.Add(Path.Combine(_activeModsFolder.FullName, alias));
+                candidates.Add(Path.Combine(_activeModsFolder.FullName, "角色", alias));
+            }
+        }
 
         foreach (var candidate in candidates)
         {

@@ -2,38 +2,31 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
-using OMniX.Core.Services.GameBanana;
 using OMniX.WinUI.ViewModels;
-using System.IO;
 using Windows.System;
-using WinUIEx;
 
-namespace OMniX.WinUI.Views.Dialogs;
+namespace OMniX.WinUI.Views;
 
 /// <summary>
-///     GameBanana 窗口：浏览 / 搜索在线 Mod，点卡片打开既有的下载安装页。
-///     分类用 pill 面包屑（一级分类 + 角色行），带代理设置（给没开 VPN 的用户）。
+///     GameBanana 页（主窗口侧栏「GameBanana」）：浏览 / 搜索在线 Mod，点卡片打开下载安装页。
+///     二开：由功能专区的独立弹窗融进主窗口 —— 不再弹窗，插件未装时先显示下载引导。
+///     VM 是单例，回到页面列表还在；打开秒显上次缓存，再后台刷新。
 /// </summary>
-public sealed partial class GameBananaStoreWindow : WindowEx
+public sealed partial class GameBananaPage : Page
 {
     public GameBananaStoreVM ViewModel { get; }
 
-    public GameBananaStoreWindow()
+    public GameBananaPage()
     {
-        ViewModel = new GameBananaStoreVM();
+        // 二开：VM 注册成单例，跨导航保留列表状态（配合磁盘缓存秒显）
+        ViewModel = App.GetService<GameBananaStoreVM>();
         InitializeComponent();
-
-        Title = "GameBanana";
-        Width = 1080;
-        Height = 720;
-        // OMniX 娘圆角图标，商店与下载窗口共用
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets/GameBananaIcon.ico"));
     }
 
     private bool _initialized;
 
-    /// <summary>打开即自动加载最新发布（先拉分类再刷第一页）。</summary>
-    private async void RootPage_Loaded(object sender, RoutedEventArgs e)
+    /// <summary>进入页面即恢复：引导态只查插件状态；商店态秒显缓存后后台刷新。</summary>
+    private async void PageRoot_Loaded(object sender, RoutedEventArgs e)
     {
         if (_initialized)
         {
@@ -69,7 +62,7 @@ public sealed partial class GameBananaStoreWindow : WindowEx
     }
 
     /// <summary>打开角色面板（顶部「角色 ▾」）：先确保数据就绪，再对齐按钮下方弹出。
-    /// 面板右缘与按钮右缘对齐（按钮贴窗口右缘，按左缘对齐会溢出被裁），窄窗再往左收。</summary>
+    /// 面板右缘与按钮右缘对齐（按钮贴内容区右缘，按左缘对齐会溢出被裁），窄窗再往左收。</summary>
     private async void SubCategoryPicker_Click(object sender, RoutedEventArgs e)
     {
         await ViewModel.EnsureCharacterPickerCommand.ExecuteAsync(null);
@@ -91,6 +84,11 @@ public sealed partial class GameBananaStoreWindow : WindowEx
             ViewModel.SelectCharacterFromPicker(sub);
             SubCategoryPopup.IsOpen = false;
         }
+    }
+
+    private void DownloadPlugin_Click(object sender, RoutedEventArgs e)
+    {
+        ViewModel.DownloadPluginCommand.Execute(null);
     }
 
     /// <summary>pill 行滚轮横滚：竖直滚轮转成横向偏移，角色多时滚一滚就能看到后面的。</summary>
@@ -129,19 +127,19 @@ public sealed partial class GameBananaStoreWindow : WindowEx
         return null;
     }
 
-    /// <summary>代理设置对话框：跟随系统 / 手动填地址 / 关闭。</summary>
+    /// <summary>代理设置对话框：跟随系统 / 手动填地址 / 关闭。与原弹窗一致，改完重搜生效。</summary>
     private async void ProxySettings_Click(object sender, RoutedEventArgs e)
     {
         var modeCombo = new ComboBox { Width = 280, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var (mode, label) in new[]
                  {
-                     (GameBananaProxy.ProxyMode.None, "不使用代理"),
-                     (GameBananaProxy.ProxyMode.System, "跟随系统代理"),
-                     (GameBananaProxy.ProxyMode.Manual, "手动指定地址")
+                     (OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.None, "不使用代理"),
+                     (OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.System, "跟随系统代理"),
+                     (OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.Manual, "手动指定地址")
                  })
         {
             modeCombo.Items.Add(new ComboBoxItem { Content = label, Tag = mode });
-            if (GameBananaProxy.Mode == mode)
+            if (OMniX.Core.Services.GameBanana.GameBananaProxy.Mode == mode)
             {
                 modeCombo.SelectedIndex = modeCombo.Items.Count - 1;
             }
@@ -151,7 +149,7 @@ public sealed partial class GameBananaStoreWindow : WindowEx
         {
             Width = 280,
             PlaceholderText = "http://127.0.0.1:7890",
-            Text = GameBananaProxy.ManualUrl,
+            Text = OMniX.Core.Services.GameBanana.GameBananaProxy.ManualUrl,
             HorizontalAlignment = HorizontalAlignment.Left
         };
         manualBox.Header = "手动代理地址（本地加速端口）";
@@ -159,7 +157,7 @@ public sealed partial class GameBananaStoreWindow : WindowEx
         var tip = new TextBlock
         {
             Text = "上不去 GameBanana 时：开着加速软件的话选「跟随系统代理」，" +
-                   "或者手动填本地端口（如 Clash 的 7890）。改完重新打开本窗口生效。",
+                   "或者手动填本地端口（如 Clash 的 7890）。改完点「搜索」或重新进入本页生效。",
             TextWrapping = TextWrapping.Wrap,
             Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(
                 Microsoft.UI.Colors.Gray),
@@ -189,13 +187,15 @@ public sealed partial class GameBananaStoreWindow : WindowEx
             var sw = System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                var mode = ((ComboBoxItem)modeCombo.SelectedItem!)?.Tag is GameBananaProxy.ProxyMode m
+                var mode = ((ComboBoxItem)modeCombo.SelectedItem!)?.Tag is OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode m
                     ? m
-                    : GameBananaProxy.ProxyMode.None;
+                    : OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.None;
                 var proxyUri = mode switch
                 {
-                    GameBananaProxy.ProxyMode.System => GameBananaProxy.GetSystemProxyUri(),
-                    GameBananaProxy.ProxyMode.Manual when Uri.TryCreate(manualBox.Text.Trim(), UriKind.Absolute, out var u)
+                    OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.System =>
+                        OMniX.Core.Services.GameBanana.GameBananaProxy.GetSystemProxyUri(),
+                    OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.Manual
+                        when Uri.TryCreate(manualBox.Text.Trim(), UriKind.Absolute, out var u)
                         && u.Scheme is "http" or "https" => u,
                     _ => null
                 };
@@ -227,7 +227,7 @@ public sealed partial class GameBananaStoreWindow : WindowEx
             PrimaryButtonText = "保存",
             CloseButtonText = "取消",
             DefaultButton = ContentDialogButton.Primary,
-            XamlRoot = Content.XamlRoot
+            XamlRoot = this.XamlRoot
         };
 
         if (await dialog.ShowAsync() != ContentDialogResult.Primary)
@@ -235,16 +235,16 @@ public sealed partial class GameBananaStoreWindow : WindowEx
             return;
         }
 
-        var selectedMode = ((ComboBoxItem)modeCombo.SelectedItem!)?.Tag is GameBananaProxy.ProxyMode m
-            ? m
-            : GameBananaProxy.ProxyMode.None;
-        GameBananaProxy.Mode = selectedMode;
-        GameBananaProxy.ManualUrl = manualBox.Text.Trim();
-        GameBananaProxy.Save();
+        var selectedMode = ((ComboBoxItem)modeCombo.SelectedItem!)?.Tag is OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode m2
+            ? m2
+            : OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.None;
+        OMniX.Core.Services.GameBanana.GameBananaProxy.Mode = selectedMode;
+        OMniX.Core.Services.GameBanana.GameBananaProxy.ManualUrl = manualBox.Text.Trim();
+        OMniX.Core.Services.GameBanana.GameBananaProxy.Save();
 
         ViewModel.StatusText =
-            selectedMode == GameBananaProxy.ProxyMode.None ? "代理已关闭，重新打开窗口生效"
-            : selectedMode == GameBananaProxy.ProxyMode.System ? "将跟随系统代理，重新打开窗口生效"
-            : "将使用手动代理，重新打开窗口生效";
+            selectedMode == OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.None ? "代理已关闭，点「搜索」或重新进入本页生效"
+            : selectedMode == OMniX.Core.Services.GameBanana.GameBananaProxy.ProxyMode.System ? "将跟随系统代理，点「搜索」或重新进入本页生效"
+            : "将使用手动代理，点「搜索」或重新进入本页生效";
     }
 }

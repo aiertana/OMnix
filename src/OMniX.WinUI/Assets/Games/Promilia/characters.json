@@ -1,0 +1,406 @@
+[
+  {
+    "Keys": [
+      "佩佩",
+      "Promilia01"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "佩佩.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "佩佩",
+    "InGameSkins": [],
+    "InternalName": "Promilia01",
+    "DisplayName": "佩佩"
+  },
+  {
+    "Keys": [
+      "兰香子",
+      "Promilia02"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "兰香子.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "兰香子",
+    "InGameSkins": [],
+    "InternalName": "Promilia02",
+    "DisplayName": "兰香子"
+  },
+  {
+    "Keys": [
+      "卡塔露",
+      "Promilia03"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "卡塔露.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "卡塔露",
+    "InGameSkins": [],
+    "InternalName": "Promilia03",
+    "DisplayName": "卡塔露"
+  },
+  {
+    "Keys": [
+      "夏儿",
+      "Promilia04"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "夏儿.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "夏儿",
+    "InGameSkins": [],
+    "InternalName": "Promilia04",
+    "DisplayName": "夏儿"
+  },
+  {
+    "Keys": [
+      "姬瑟贝露",
+      "Promilia05"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "姬瑟贝露.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "姬瑟贝露",
+    "InGameSkins": [],
+    "InternalName": "Promilia05",
+    "DisplayName": "姬瑟贝露"
+  },
+  {
+    "Keys": [
+      "寒悠悠",
+      "Promilia06",
+      "塞悠悠"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "寒悠悠.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "寒悠悠",
+    "InGameSkins": [],
+    "InternalName": "Promilia06",
+    "DisplayName": "寒悠悠"
+  },
+  {
+    "Keys": [
+      "忒拉拉",
+      "Promilia07"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "忒拉拉.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "忒拉拉",
+    "InGameSkins": [],
+    "InternalName": "Promilia07",
+    "DisplayName": "忒拉拉"
+  },
+  {
+    "Keys": [
+      "星临者",
+      "Promilia08",
+      "星临者女"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "星临者.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "星临者",
+    "InGameSkins": [],
+    "InternalName": "Promilia08",
+    "DisplayName": "星临者"
+  },
+  {
+    "Keys": [
+      "末音",
+      "Promilia09"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "末音.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "末音",
+    "InGameSkins": [],
+    "InternalName": "Promilia09",
+    "DisplayName": "末音"
+  },
+  {
+    "Keys": [
+      "枫糖",
+      "Promilia10"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "枫糖.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "枫糖",
+    "InGameSkins": [],
+    "InternalName": "Promilia10",
+    "DisplayName": "枫糖"
+  },
+  {
+    "Keys": [
+      "法兰塔",
+      "Promilia11"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "法兰塔.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "法兰塔",
+    "InGameSkins": [],
+    "InternalName": "Promilia11",
+    "DisplayName": "法兰塔"
+  },
+  {
+    "Keys": [
+      "洛卿",
+      "Promilia12"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "洛卿.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "洛卿",
+    "InGameSkins": [],
+    "InternalName": "Promilia12",
+    "DisplayName": "洛卿"
+  },
+  {
+    "Keys": [
+      "涂山小玉",
+      "Promilia13"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "涂山小玉.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "涂山小玉",
+    "InGameSkins": [],
+    "InternalName": "Promilia13",
+    "DisplayName": "涂山小玉"
+  },
+  {
+    "Keys": [
+      "源 千代",
+      "Promilia14",
+      "源千代"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "源 千代.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "源 千代",
+    "InGameSkins": [],
+    "InternalName": "Promilia14",
+    "DisplayName": "源 千代"
+  },
+  {
+    "Keys": [
+      "米砂",
+      "Promilia15"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "米砂.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "米砂",
+    "InGameSkins": [],
+    "InternalName": "Promilia15",
+    "DisplayName": "米砂"
+  },
+  {
+    "Keys": [
+      "米蒂",
+      "Promilia16"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "米蒂.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "米蒂",
+    "InGameSkins": [],
+    "InternalName": "Promilia16",
+    "DisplayName": "米蒂"
+  },
+  {
+    "Keys": [
+      "红宝石",
+      "Promilia17"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "红宝石.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "红宝石",
+    "InGameSkins": [],
+    "InternalName": "Promilia17",
+    "DisplayName": "红宝石"
+  },
+  {
+    "Keys": [
+      "艾妮丝",
+      "Promilia18"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "艾妮丝.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "艾妮丝",
+    "InGameSkins": [],
+    "InternalName": "Promilia18",
+    "DisplayName": "艾妮丝"
+  },
+  {
+    "Keys": [
+      "芃芃",
+      "Promilia19"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "芃芃.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "芃芃",
+    "InGameSkins": [],
+    "InternalName": "Promilia19",
+    "DisplayName": "芃芃"
+  },
+  {
+    "Keys": [
+      "莉莉",
+      "Promilia20"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "莉莉.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "莉莉",
+    "InGameSkins": [],
+    "InternalName": "Promilia20",
+    "DisplayName": "莉莉"
+  },
+  {
+    "Keys": [
+      "西芙莉雅",
+      "Promilia21"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "西芙莉雅.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "西芙莉雅",
+    "InGameSkins": [],
+    "InternalName": "Promilia21",
+    "DisplayName": "西芙莉雅"
+  },
+  {
+    "Keys": [
+      "诺诺",
+      "Promilia22"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "诺诺.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "诺诺",
+    "InGameSkins": [],
+    "InternalName": "Promilia22",
+    "DisplayName": "诺诺"
+  },
+  {
+    "Keys": [
+      "阿比",
+      "Promilia23"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "阿比.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "阿比",
+    "InGameSkins": [],
+    "InternalName": "Promilia23",
+    "DisplayName": "阿比"
+  },
+  {
+    "Keys": [
+      "露露卡",
+      "Promilia24",
+      "露雷卡"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "露露卡.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "露露卡",
+    "InGameSkins": [],
+    "InternalName": "Promilia24",
+    "DisplayName": "露露卡"
+  },
+  {
+    "Keys": [
+      "星临者男",
+      "Promilia25"
+    ],
+    "ReleaseDate": "2026-01-01T00:00:00",
+    "Image": "星临者男.png",
+    "Rarity": 5,
+    "Element": "None",
+    "Class": "Unknown",
+    "Region": [],
+    "ModFilesName": "星临者男",
+    "InGameSkins": [],
+    "InternalName": "Promilia25",
+    "DisplayName": "星临者男"
+  }
+]

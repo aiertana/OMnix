@@ -232,7 +232,10 @@ public class ActivationService : IActivationService
                 Directory.Exists(options.GimiRootFolderPath))
                 return;
 
-            var xxmiRoot = App.GetService<PluginDependencyService>().Detect().XxmiRoot;
+            // 不能在这儿调 PluginDependencyService.Detect()：它会扫所有固定盘的两级目录找 XXMI，
+            // 切到没配过的游戏（比如异环）时每次重启都全盘扫一遍，界面直接卡死。
+            // 启动阶段只认已经写好的启动器目录，扫盘交给用户手动触发的检测。
+            var xxmiRoot = options?.GimiRootFolderPath;
 
             if (string.IsNullOrWhiteSpace(xxmiRoot) || !Directory.Exists(xxmiRoot))
                 return;

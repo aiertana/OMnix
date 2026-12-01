@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="3dmigotoFolderSelector.Title" xml:space="preserve">
-    <value>XXMI Folder</value>
+    <value>Launcher Folder</value>
   </data>
   <data name="ChangeLanguageDialogText" xml:space="preserve">
     <value>Changing the language requires a restart of the application.
@@ -142,7 +142,7 @@ Do you want to change the language?</value>
     <value>Game</value>
   </data>
   <data name="GameSelectorTitle.Text" xml:space="preserve">
-    <value>OMniX currently supports Wuthering Waves.</value>
+    <value>Settings are stored separately for each game. Switching games restarts the app.</value>
   </data>
   <data name="LanguageSelectionSectionHeader.Text" xml:space="preserve">
     <value>Language</value>

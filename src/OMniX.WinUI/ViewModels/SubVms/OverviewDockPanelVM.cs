@@ -82,6 +82,12 @@ public partial class OverviewDockPanelVM : ObservableRecipient
             "fusion" => "fusion",
             "spectro" => "spectro",
             "physical" => "physical",
+            // 蓝色星原的五种属性（素材在 素材\游戏头像\Azur Promilia\属性）
+            "amplify" => "amplify",
+            "burst" => "burst",
+            "assault" => "assault",
+            "break" => "break",
+            "imbue" => "imbue",
             "other" => "other",
             "unknown" => "other",
             _ => null

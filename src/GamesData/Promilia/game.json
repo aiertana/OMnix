@@ -1,0 +1,14 @@
+{
+  "GameName": "Azur Promilia",
+  "GameShortName": "Promilia",
+  "RarityName": "Rarity",
+  "GameIcon": "Start_Game.webp",
+  "GameBananaUrl": "",
+  "GameModelImporterUrl": "https://gamebanana.com/wips/105597",
+  "GameModelImporterName": "Azur Promilia Model Importer",
+  "GameModelImporterShortName": "APMI",
+  "GameModelImporterExeName": [
+    "XXMI Launcher.exe",
+    "3DMigoto Loader.exe"
+  ]
+}
