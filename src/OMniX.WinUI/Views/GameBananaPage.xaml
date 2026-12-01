@@ -281,9 +281,13 @@
                 </ListView.ItemTemplate>
             </ListView>
 
-            <!--  二开：本周最受欢迎（拉最近动态按热度排，30 分钟缓存，外网慢不阻塞列表）  -->
+            <!--  二开：首页分区容器（四个区块纵排。以前各占 Grid.Row=2，Grid 同一行
+                  的多个子元素直接叠加渲染 —— 图带/标题/按钮全叠一起，点击命中的
+                  还是叠在最上层的那个，看起来就像「点了没反应」。）  -->
+            <StackPanel Grid.Row="2" Spacing="8">
+
+            <!--  本周最受欢迎（拉最近动态按热度排，30 分钟缓存，外网慢不阻塞列表）  -->
             <StackPanel
-                Grid.Row="2"
                 Margin="14,6,14,0"
                 Spacing="6"
                 Visibility="{x:Bind ViewModel.WeeklyVisibility, Mode=OneWay}">
@@ -335,12 +339,11 @@
                     </ListView>
                     </StackPanel>
 
-                    <!--  二开：本周新增（Mod/Index 按 Generic_LatestModified 排序，仿官网首页分区）  -->
+                    <!--  本周新增（Mod/Index 按 Generic_LatestModified 排序，仿官网首页分区）  -->
                     <StackPanel
-                    Grid.Row="2"
-                    Margin="14,6,14,0"
-                    Spacing="6"
-                    Visibility="{x:Bind ViewModel.NewVisibility, Mode=OneWay}">
+                        Margin="14,6,14,0"
+                        Spacing="6"
+                        Visibility="{x:Bind ViewModel.NewVisibility, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="13" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE8A5;" />
                     <TextBlock FontWeight="SemiBold" Text="本周新增" />
@@ -388,12 +391,11 @@
                     </ListView>
                     </StackPanel>
 
-                    <!--  二开：本月最受欢迎（按最多点赞排序，客户端近似官网月榜）  -->
+                    <!--  本月最受欢迎（按最多点赞排序，客户端近似官网月榜）  -->
                     <StackPanel
-                    Grid.Row="2"
-                    Margin="14,6,14,0"
-                    Spacing="6"
-                    Visibility="{x:Bind ViewModel.MonthlyVisibility, Mode=OneWay}">
+                        Margin="14,6,14,0"
+                        Spacing="6"
+                        Visibility="{x:Bind ViewModel.MonthlyVisibility, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="13" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE735;" />
                     <TextBlock FontWeight="SemiBold" Text="本月最受欢迎" />
@@ -441,12 +443,11 @@
                     </ListView>
                     </StackPanel>
 
-                    <!--  二开：下载最多（按 Generic_MostDownloaded 排序）  -->
+                    <!--  下载最多（按 Generic_MostDownloaded 排序）  -->
                     <StackPanel
-                    Grid.Row="2"
-                    Margin="14,6,14,0"
-                    Spacing="6"
-                    Visibility="{x:Bind ViewModel.DownloadVisibility, Mode=OneWay}">
+                        Margin="14,6,14,0"
+                        Spacing="6"
+                        Visibility="{x:Bind ViewModel.DownloadVisibility, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                     <FontIcon FontSize="13" Foreground="{ThemeResource AccentFillColorDefaultBrush}" Glyph="&#xE896;" />
                     <TextBlock FontWeight="SemiBold" Text="下载最多" />
@@ -493,6 +494,8 @@
                     </ListView.ItemTemplate>
                     </ListView>
                     </StackPanel>
+
+              </StackPanel>
 
             <Popup
                 x:Name="SubCategoryPopup"
