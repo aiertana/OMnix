@@ -5,7 +5,7 @@ using OMniX.Core.GamesService.Interfaces;
 using OMniX.WinUI.Contracts.Services;
 using OMniX.WinUI.ViewModels.ModPageViewModels;
 using Microsoft.UI.Xaml;
-using Microsoft.Web.WebView2.Core;
+using Microsoft.UI.Xaml.Controls;
 using System.IO;
 
 namespace OMniX.WinUI.Views;
@@ -14,9 +14,6 @@ public sealed partial class GbModPageWindow : WindowEx
 {
     public readonly ModPageVM ViewModel;
     public readonly IThemeSelectorService ThemeSelectorService = App.GetService<IThemeSelectorService>();
-
-    public bool WebViewIsAvailable = false;
-
 
     private CancellationTokenSource? _cts;
 
@@ -30,10 +27,9 @@ public sealed partial class GbModPageWindow : WindowEx
         // OMniX 娘圆角图标，商店与下载窗口共用
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets/GameBananaIcon.ico"));
 
-        if (Content is FrameworkElement rootElement)
-        {
-            rootElement.RequestedTheme = ThemeSelectorService.Theme;
-        }
+        // 二开：不再用 ThemeSelectorService 覆盖主题 —— 之前这里会把 XAML 里的
+        // RequestedTheme="Light" 冲掉，系统/应用开深色时整窗发黑（用户明确要浅色）。
+        // 主题一律以 XAML 的 Page.RequestedTheme="Light" 为准。
 
         Closed += (_, _) =>
         {
@@ -43,70 +39,14 @@ public sealed partial class GbModPageWindow : WindowEx
             cts?.Cancel();
             cts?.Dispose();
         };
-
-        InitWebView();
     }
 
-    private void InitWebView()
+    /// <summary>缩略条点击 → 换主图（数据在 ModPageVM，字节下载解码）。</summary>
+    private void PreviewThumb_Click(object sender, ItemClickEventArgs e)
     {
-        try
+        if (e.ClickedItem is PreviewThumbVm thumb)
         {
-            CoreWebView2Environment.GetAvailableBrowserVersionString();
+            ViewModel.SelectPreviewCommand.Execute(thumb.Url);
         }
-        catch (Exception e)
-        {
-            return;
-        }
-
-        WebViewIsAvailable = true;
-        ModPageBrowser.Visibility = Visibility.Visible;
-
-        ModPageBrowser.Loading += async (_, _) =>
-        {
-            await ModPageBrowser.EnsureCoreWebView2Async();
-            ModPageBrowser.CoreWebView2.NavigationCompleted += async (_, _) =>
-            {
-                ModPageLoadingRing.IsActive = false;
-                ViewModel.IsOpenDownloadButtonEnabled = true;
-
-                // This automatically opens the author side pane
-                // However, it covered the update date and was annoying so I disabled it
-                // TODO: Change CSS to make it not cover the update date
-                //if (!_isFirstTimeNavigation) return;
-
-                //_isFirstTimeNavigation = false;
-                //await Task.Delay(1000);
-                //var script = "document.getElementById('HiddenColumnToggleButton').click();";
-                //await ModPageBrowser.CoreWebView2.ExecuteScriptAsync(script);
-            };
-            ModPageBrowser.CoreWebView2.NavigationStarting += (_, _) => ModPageLoadingRing.IsActive = true;
-            var theme = ThemeSelectorService.Theme;
-            var webTheme = CoreWebView2PreferredColorScheme.Auto;
-            switch (theme)
-            {
-                case ElementTheme.Light:
-                    webTheme = CoreWebView2PreferredColorScheme.Light;
-                    break;
-                case ElementTheme.Dark:
-                    webTheme = CoreWebView2PreferredColorScheme.Dark;
-                    break;
-                case ElementTheme.Default:
-                    break;
-            }
-
-            ModPageBrowser.CoreWebView2.Profile.PreferredColorScheme = webTheme;
-        };
-    }
-
-    private async void ButtonBase_OnClick(object sender, RoutedEventArgs e)
-    {
-        if (!WebViewIsAvailable)
-            return;
-        await ModPageBrowser.EnsureCoreWebView2Async();
-
-        if (ModPageBrowser.CoreWebView2.IsDefaultDownloadDialogOpen)
-            ModPageBrowser.CoreWebView2.CloseDefaultDownloadDialog();
-        else
-            ModPageBrowser.CoreWebView2.OpenDefaultDownloadDialog();
     }
 }

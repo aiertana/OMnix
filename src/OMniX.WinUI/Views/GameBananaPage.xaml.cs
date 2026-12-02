@@ -20,6 +20,25 @@ public sealed partial class GameBananaPage : Page
     {
         // 二开：VM 注册成单例，跨导航保留列表状态（配合磁盘缓存秒显）
         ViewModel = App.GetService<GameBananaStoreVM>();
+
+        // 二开：VM 里拿不到 XamlRoot，需要弹窗的失败由页面代弹（OpenMod 静默失败修复）
+        ViewModel.RequestUserAlert += async message =>
+        {
+            if (XamlRoot is null)
+            {
+                return;
+            }
+
+            var dialog = new ContentDialog
+            {
+                Title = "GameBanana 商店",
+                Content = message,
+                CloseButtonText = "知道了",
+                XamlRoot = XamlRoot
+            };
+            await dialog.ShowAsync();
+        };
+
         InitializeComponent();
     }
 
@@ -48,6 +67,15 @@ public sealed partial class GameBananaPage : Page
     private void ResultCard_Click(object sender, ItemClickEventArgs e)
     {
         if (e.ClickedItem is StoreModCardVm card)
+        {
+            ViewModel.OpenModCommand.Execute(card);
+        }
+    }
+
+    /// <summary>banner 里的「查看详情 / 下载」按钮（DataTemplate 内不能 x:Bind 页面根，走事件）。</summary>
+    private void BannerMod_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: StoreModCardVm card })
         {
             ViewModel.OpenModCommand.Execute(card);
         }

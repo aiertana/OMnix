@@ -81,6 +81,23 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
     partial void OnIsWeeklyLoadingChanged(bool value) => OnPropertyChanged(nameof(WeeklyLoadingVisibility));
 
+    // 二开：首页大 banner（官网那种整幅大图轮播）。数据复用月榜前 5 条。
+    public ObservableCollection<StoreModCardVm> BannerItems { get; } = new();
+
+    public Microsoft.UI.Xaml.Visibility BannerVisibility =>
+        BannerItems.Count > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    // 二开：分区总数（「查看全部 N」的 N，来自 _aMetadata._nRecordCount）
+    private int _newTotal;
+    private int _monthlyTotal;
+    private int _downloadTotal;
+
+    public string NewTotalText => _newTotal > 0 ? $"查看全部 {_newTotal}" : "查看全部";
+
+    public string MonthlyTotalText => _monthlyTotal > 0 ? $"查看全部 {_monthlyTotal}" : "查看全部";
+
+    public string DownloadTotalText => _downloadTotal > 0 ? $"查看全部 {_downloadTotal}" : "查看全部";
+
     // 二开：首页分区 —— 本周新增 / 本月最受欢迎 / 下载最多。
     // 排序值直接用 Mod/Index 的 _sSort（Generic_LatestModified / Generic_MostLiked /
     // Generic_MostDownloaded，curl 实测有效），走 SearchModsAsync 的 30 分钟快照秒开。
@@ -371,6 +388,7 @@ public partial class GameBananaStoreVM : ObservableRecipient
     {
         LoadCharacters();
         WeeklyPopular.CollectionChanged += (_, _) => OnPropertyChanged(nameof(WeeklyVisibility));
+        BannerItems.CollectionChanged += (_, _) => OnPropertyChanged(nameof(BannerVisibility));
         NewThisWeek.CollectionChanged += (_, _) => OnPropertyChanged(nameof(NewVisibility));
         MonthlyPopular.CollectionChanged += (_, _) => OnPropertyChanged(nameof(MonthlyVisibility));
         MostDownloaded.CollectionChanged += (_, _) => OnPropertyChanged(nameof(DownloadVisibility));
@@ -540,52 +558,101 @@ public partial class GameBananaStoreVM : ObservableRecipient
         /// </summary>
         private async Task LoadStoreSectionsAsync(int generation)
         {
-        _ = LoadWeeklyPopularAsync(generation);
-        _ = LoadRankedSectionAsync(generation, "Generic_LatestModified", NewThisWeek, "本周新增", () => IsNewLoading = true, v => IsNewLoading = v);
-        _ = LoadRankedSectionAsync(generation, "Generic_MostLiked", MonthlyPopular, "本月最受欢迎", () => IsMonthlyLoading = true, v => IsMonthlyLoading = v);
-        _ = LoadRankedSectionAsync(generation, "Generic_MostDownloaded", MostDownloaded, "下载最多", () => IsDownloadLoading = true, v => IsDownloadLoading = v);
-        await Task.CompletedTask.ConfigureAwait(true);
+            _ = LoadBannerAsync(generation);
+            _ = LoadWeeklyPopularAsync(generation);
+            _ = LoadRankedSectionAsync(generation, "Generic_LatestModified", NewThisWeek, "本周新增", () => IsNewLoading = true, v => IsNewLoading = v, total =>
+            {
+                _newTotal = total;
+                OnPropertyChanged(nameof(NewTotalText));
+            });
+            _ = LoadRankedSectionAsync(generation, "Generic_MostLiked", MonthlyPopular, "本月最受欢迎", () => IsMonthlyLoading = true, v => IsMonthlyLoading = v, total =>
+            {
+                _monthlyTotal = total;
+                OnPropertyChanged(nameof(MonthlyTotalText));
+            });
+            _ = LoadRankedSectionAsync(generation, "Generic_MostDownloaded", MostDownloaded, "下载最多", () => IsDownloadLoading = true, v => IsDownloadLoading = v, total =>
+            {
+                _downloadTotal = total;
+                OnPropertyChanged(nameof(DownloadTotalText));
+            });
+            await Task.CompletedTask.ConfigureAwait(true);
         }
 
-        /// <summary>按 GameBanana 排序值拉一页前 12 条，装进指定分区（带 30 分钟快照）。</summary>
-        private async Task LoadRankedSectionAsync(
-        int generation, string sort, ObservableCollection<StoreModCardVm> target,
-        string label, Action setBusy, Action<bool> clearBusy)
+        /// <summary>顶部大 banner：拉月榜前 5 条（快照秒开），FlipView 手动左右切。</summary>
+        private async Task LoadBannerAsync(int generation)
         {
-        if (SelectedStoreGame is null)
-        {
-            return;
-        }
-
-        setBusy();
-        try
-        {
-            var result = await _gameBanana
-                .SearchModsAsync(SelectedStoreGame.BananaGameId, null, 1, 12, sort, null)
-                .ConfigureAwait(true);
-
-            if (generation != _loadGeneration)
+            if (SelectedStoreGame is null)
             {
                 return;
             }
 
-            target.Clear();
-            if (result?.Records is not null)
+            try
             {
-                foreach (var record in result.Records)
+                var result = await _gameBanana
+                    .SearchModsAsync(SelectedStoreGame.BananaGameId, null, 1, 5, "Generic_MostLiked", null)
+                    .ConfigureAwait(true);
+
+                if (generation != _loadGeneration)
                 {
-                    target.Add(new StoreModCardVm(record));
+                    return;
+                }
+
+                BannerItems.Clear();
+                if (result?.Records is not null)
+                {
+                    foreach (var record in result.Records)
+                    {
+                        BannerItems.Add(new StoreModCardVm(record));
+                    }
                 }
             }
+            catch (Exception e)
+            {
+                _logger.Debug(e, "GameBanana banner 加载失败");
+            }
         }
-        catch (Exception e)
+
+        /// <summary>按 GameBanana 排序值拉一页前 12 条，装进指定分区（带 30 分钟快照）。</summary>
+        private async Task LoadRankedSectionAsync(
+            int generation, string sort, ObservableCollection<StoreModCardVm> target,
+            string label, Action setBusy, Action<bool> clearBusy, Action<int> setTotal)
         {
-            _logger.Debug(e, "GameBanana {Label} 分区加载失败", label);
-        }
-        finally
-        {
-            clearBusy(false);
-        }
+            if (SelectedStoreGame is null)
+            {
+                return;
+            }
+
+            setBusy();
+            try
+            {
+                var result = await _gameBanana
+                    .SearchModsAsync(SelectedStoreGame.BananaGameId, null, 1, 12, sort, null)
+                    .ConfigureAwait(true);
+
+                if (generation != _loadGeneration)
+                {
+                    return;
+                }
+
+                target.Clear();
+                if (result?.Records is not null)
+                {
+                    foreach (var record in result.Records)
+                    {
+                        target.Add(new StoreModCardVm(record));
+                    }
+                }
+
+                setTotal(result?.Metadata?.RecordCount ?? 0);
+            }
+            catch (Exception e)
+            {
+                _logger.Debug(e, "GameBanana {Label} 分区加载失败", label);
+            }
+            finally
+            {
+                clearBusy(false);
+            }
         }
 
         /// <summary>
@@ -623,9 +690,16 @@ public partial class GameBananaStoreVM : ObservableRecipient
         _pickerRootCategoryId = null;
         Results.Clear();
         WeeklyPopular.Clear();
+        BannerItems.Clear();
         NewThisWeek.Clear();
         MonthlyPopular.Clear();
         MostDownloaded.Clear();
+        _newTotal = 0;
+        _monthlyTotal = 0;
+        _downloadTotal = 0;
+        OnPropertyChanged(nameof(NewTotalText));
+        OnPropertyChanged(nameof(MonthlyTotalText));
+        OnPropertyChanged(nameof(DownloadTotalText));
         PillItems.Clear();
         RootCategories.Clear();
         SubCategories.Clear();
@@ -1203,31 +1277,46 @@ public partial class GameBananaStoreVM : ObservableRecipient
     ///     点卡片 → 打开既有的「从 GameBanana 下载 Mod」窗口（带所选角色），
     ///     下载和安装由那条现成链路完成。
     /// </summary>
+    /// <summary>
+    ///     二开：需要弹窗告知用户的失败（OpenMod 的静默 return 会变成「点了没反应」）。
+    ///     页面 code-behind 订阅后弹 ContentDialog；VM 里拿不到 XamlRoot，只能由页面弹。
+    /// </summary>
+    public event Action<string>? RequestUserAlert;
+
     [RelayCommand]
     private void OpenMod(StoreModCardVm? card)
     {
-        if (card?.ProfileUrl is null)
+        // 二开：以前 ProfileUrl 缺失 / 没选角色 / 开窗异常全都无声丢掉，
+        // 用户感知就是「点了没反应」。现在每个分支都有可见反馈（弹窗）+ 状态栏。
+        if (card is null || card.Id <= 0)
         {
+            StatusText = "这张卡片缺少 Mod 编号，无法打开详情";
+            RequestUserAlert?.Invoke("这张卡片缺少 Mod 编号，无法打开详情页。");
             return;
         }
+
+        // 兜底：个别记录没带 _sProfileUrl 时按 id 拼标准详情页地址（apiv11 格式恒为 /mods/<id>）
+        var url = card.ProfileUrl ?? $"https://gamebanana.com/mods/{card.Id}";
 
         if (SelectedCharacter is null)
         {
             StatusText = "先在底部选择要安装到的角色";
+            RequestUserAlert?.Invoke("点击卡片前，先在底部选择要安装到的角色。\n点一下角色胶囊行里的头像即可选中。");
             return;
         }
 
         try
         {
-            var uri = new Uri(card.ProfileUrl);
+            var uri = new Uri(url);
             var modPageWindow = new Views.GbModPageWindow(uri, SelectedCharacter.Moddable);
             _windowManager.CreateWindow(modPageWindow, identifier: $"GbModPage_{card.Id}");
             modPageWindow.BringToFront();
         }
         catch (Exception e)
         {
-            _logger.Warning(e, "打开 GameBanana 下载页失败：{Url}", card.ProfileUrl);
+            _logger.Warning(e, "打开 GameBanana 下载页失败：{Url}", url);
             StatusText = $"打开下载页失败：{e.Message}";
+            RequestUserAlert?.Invoke($"打开下载页失败：{e.Message}\n请检查网络/代理后重试。");
         }
     }
 }

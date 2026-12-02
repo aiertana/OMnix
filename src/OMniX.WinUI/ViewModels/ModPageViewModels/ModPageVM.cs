@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+  using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using OMniX.Core.Contracts.Entities;
@@ -84,6 +85,117 @@ public partial class ModPageVM : ObservableRecipient
     /// <summary>当前正在下载的文件名（无下载时为空）。</summary>
     [ObservableProperty] private string? _currentDownloadFile;
 
+    // 二开：原生画廊与统计（替代空白 WebView 主视图）
+    [ObservableProperty] private string _statsText = string.Empty;
+
+    [ObservableProperty] private IReadOnlyList<Uri> _previewThumbs = [];
+
+    /// <summary>缩略条（字节下载解码后的 220 宽图，与 PreviewThumbs 同序）。</summary>
+    public ObservableCollection<PreviewThumbVm> PreviewThumbItems { get; } = new();
+
+    /// <summary>已解码的主图（本机 XAML 内建网络下载不通，必须经 HttpClient 拉字节解码）。</summary>
+    [ObservableProperty] private Microsoft.UI.Xaml.Media.ImageSource? _previewImage;
+
+    [ObservableProperty] private bool _isPreviewLoading;
+
+    /// <summary>画廊有没有图可显示（没有就退回「在浏览器打开」的占位）。</summary>
+    public bool HasPreview => PreviewImage is not null;
+
+    /// <summary>
+    ///     WindowEx 根级 XAML 不能用带 Converter 的 x:Bind（生成器报 FrameworkElement 转换错误），
+    ///     可见性一律由 VM 直出 Visibility 属性。
+    /// </summary>
+    public Microsoft.UI.Xaml.Visibility HasPreviewVisibility =>
+        PreviewImage is null
+            ? Microsoft.UI.Xaml.Visibility.Collapsed
+            : Microsoft.UI.Xaml.Visibility.Visible;
+
+    /// <summary>无图占位的可见性（同上，避免赌转换器的 invert 参数行为）。</summary>
+    public Microsoft.UI.Xaml.Visibility NoPreviewVisibility =>
+        PreviewImage is null
+            ? Microsoft.UI.Xaml.Visibility.Visible
+            : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    partial void OnPreviewImageChanged(Microsoft.UI.Xaml.Media.ImageSource? value)
+    {
+        OnPropertyChanged(nameof(HasPreview));
+        OnPropertyChanged(nameof(HasPreviewVisibility));
+        OnPropertyChanged(nameof(NoPreviewVisibility));
+    }
+
+    /// <summary>缩略条点击 → 下载同编号的 530 变体并切主图。</summary>
+    [RelayCommand]
+    private async Task SelectPreviewAsync(Uri? thumb)
+    {
+        if (thumb is null)
+        {
+            return;
+        }
+
+        // 缩略地址是 220 变体，主图用同编号的 530 变体；找不到就原样显示
+        var index = -1;
+        for (var i = 0; i < PreviewThumbs.Count; i++)
+        {
+            if (PreviewThumbs[i] == thumb)
+            {
+                index = i;
+                break;
+            }
+        }
+
+        var target = index >= 0 && index < _previewMediumList.Count
+            ? _previewMediumList[index]
+            : thumb;
+
+        IsPreviewLoading = true;
+        try
+        {
+            PreviewImage = await LoadPreviewAsync(target).ConfigureAwait(true);
+        }
+        catch (Exception e)
+        {
+            _logger.Warning(e, "画廊主图加载失败：{Url}", target);
+        }
+        finally
+        {
+            IsPreviewLoading = false;
+        }
+    }
+
+    private IReadOnlyList<Uri> _previewMediumList = [];
+
+    /// <summary>后台逐张下载 220 缩略图（下载完一张刷一张，不用等全部）。</summary>
+    private async Task LoadPreviewThumbsAsync()
+    {
+        foreach (var thumb in PreviewThumbs)
+        {
+            try
+            {
+                var bytes = await _gameBananaCoreService.DownloadImageAsync(thumb.ToString()).ConfigureAwait(true);
+                var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 120 };
+                using var stream = new MemoryStream(bytes).AsRandomAccessStream();
+
+                // SetSourceAsync 返回 WinRT IAsyncAction（不是 Task，没有 ConfigureAwait）
+                await image.SetSourceAsync(stream);
+                PreviewThumbItems.Add(new PreviewThumbVm(thumb, image));
+            }
+            catch (Exception e)
+            {
+                // 单张缩略失败就跳过，不影响画廊其它图
+                _logger.Warning(e, "画廊缩略图加载失败：{Url}", thumb);
+            }
+        }
+    }
+
+    private async Task<Microsoft.UI.Xaml.Media.ImageSource?> LoadPreviewAsync(Uri url)
+    {
+        var bytes = await _gameBananaCoreService.DownloadImageAsync(url.ToString()).ConfigureAwait(true);
+        var image = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage { DecodePixelWidth = 900 };
+        using var stream = new MemoryStream(bytes).AsRandomAccessStream();
+        await image.SetSourceAsync(stream);
+        return image;
+    }
+
     /// <summary>当前下载进度（0-100）。</summary>
     [ObservableProperty] private int _currentDownloadProgress;
 
@@ -163,6 +275,32 @@ public partial class ModPageVM : ObservableRecipient
         SuperCategoryText = _modPageInfo.SuperCategoryName ?? "";
         CategoryText = _modPageInfo.CategoryName ?? "";
         AutoDetectInstallTarget();
+
+        // 二开：统计行与原生画廊数据
+        StatsText = $"{_modPageInfo.ViewCountText} 浏览 · {_modPageInfo.LikeCountText} 点赞 · {_modPageInfo.DownloadCountText} 下载";
+        PreviewThumbs = _modPageInfo.PreviewThumbs;
+        _previewMediumList = _modPageInfo.PreviewMedium;
+        _ = LoadPreviewThumbsAsync();
+
+        // 首张主图：字节数下载 + 解码（XAML 内建下载在本机不通）
+        var first = _modPageInfo.PreviewMedium.FirstOrDefault()
+            ?? _modPageInfo.PreviewImages.FirstOrDefault();
+        if (first is not null)
+        {
+            IsPreviewLoading = true;
+            try
+            {
+                PreviewImage = await LoadPreviewAsync(first).ConfigureAwait(true);
+            }
+            catch (Exception e)
+            {
+                _logger.Warning(e, "画廊首图加载失败：{Url}", first);
+            }
+            finally
+            {
+                IsPreviewLoading = false;
+            }
+        }
 
         _modFiles = _modPageInfo.Files.ToList();
 
@@ -544,3 +682,6 @@ public partial class ModPageVM : ObservableRecipient
         }
     }
 }
+
+/// <summary>画廊缩略条的一项：220 宽缩略图 + 原地址（点击换主图用）。</summary>
+public sealed record PreviewThumbVm(Uri Url, Microsoft.UI.Xaml.Media.ImageSource? Image);

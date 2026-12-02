@@ -31,7 +31,7 @@
 
             <Grid.ColumnDefinitions>
                 <!--  左窄右宽（约 20/80）：文件列表窄栏 + 网页大视图，GridSplitter 可再拖  -->
-                <ColumnDefinition Width="2*" MinWidth="200" />
+                <ColumnDefinition Width="2*" MinWidth="300" />
                 <ColumnDefinition Width="8*" MinWidth="420" />
             </Grid.ColumnDefinitions>
 
@@ -60,6 +60,12 @@
                             Foreground="{ThemeResource SystemFillColorSuccessBrush}"
                             Text="{x:Bind ViewModel.DetectStatusText, Mode=OneWay, FallbackValue=''}" />
                     </StackPanel>
+
+                    <!--  二开：统计行（浏览/点赞/下载，来自 ProfilePage 详情接口）  -->
+                    <TextBlock
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.StatsText, Mode=OneWay, FallbackValue=''}" />
 
                     <!--  安装目标：自动识别 + 可手动更改（下拉紧贴安装路径前面）  -->
                     <StackPanel Orientation="Horizontal" Spacing="8">
@@ -270,26 +276,77 @@
             l:Uids.Uid="/WindowsUi/Win_OpenBrowserTip"
                             Text="{x:Bind ViewModel.ModPage, Mode=OneWay}" />
                     </StackPanel>
-                    <Button
-                        Grid.Column="1"
-                        Margin="8,0"
-                        Click="ButtonBase_OnClick"
-                        Content="Downloads"
-                        IsEnabled="{x:Bind ViewModel.IsOpenDownloadButtonEnabled, Mode=OneWay}" />
-                    <ProgressRing
-                        x:Name="ModPageLoadingRing"
-                        Grid.Column="2"
-                        HorizontalAlignment="Right"
-                        IsActive="False" />
-
                 </Grid>
 
-                <Grid Grid.Row="1" Background="{ThemeResource SmokeFillColorDefaultBrush}">
-                    <WebView2
-                        x:Name="ModPageBrowser"
-                        DefaultBackgroundColor="Transparent"
-                        Source="{x:Bind ViewModel.ModPage, Mode=TwoWay}"
-                        Visibility="Collapsed" />
+                <!--  二开：右栏改原生画廊。以前这里是个 Collapsed 的 WebView2 ——
+                      InitWebView 里版本检查一抛异常它就一直藏着，右栏只剩一片灰。
+                      详情接口本身带 10-38 张预览图，直接本地展示。  -->
+                <Grid Grid.Row="1" Padding="12" RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!--  主大图（530 宽变体，字节下载解码）  -->
+                    <Border
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12">
+                        <Grid>
+                            <Image
+                                Margin="8"
+                                Source="{x:Bind ViewModel.PreviewImage, Mode=OneWay}"
+                                Stretch="Uniform"
+                                Visibility="{x:Bind ViewModel.HasPreviewVisibility, Mode=OneWay}" />
+                            <TextBlock
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="没有可用的预览图，用上方链接到原网页查看"
+                                TextWrapping="Wrap"
+                                Visibility="{x:Bind ViewModel.NoPreviewVisibility, Mode=OneWay}" />
+                        </Grid>
+                    </Border>
+
+                    <!--  缩略条：点一下换主图；后台逐张加载（下载完一张刷一张）  -->
+                    <ListView
+                        Grid.Row="1"
+                        Height="88"
+                        IsItemClickEnabled="True"
+                        ItemClick="PreviewThumb_Click"
+                        ItemsSource="{x:Bind ViewModel.PreviewThumbItems, Mode=OneWay}"
+                        ScrollViewer.HorizontalScrollBarVisibility="Hidden"
+                        ScrollViewer.HorizontalScrollMode="Enabled"
+                        ScrollViewer.VerticalScrollMode="Disabled"
+                        SelectionMode="None">
+                        <ListView.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="8" />
+                            </ItemsPanelTemplate>
+                        </ListView.ItemsPanel>
+                        <ListView.ItemContainerStyle>
+                            <Style TargetType="ListViewItem">
+                                <Setter Property="Padding" Value="0" />
+                                <Setter Property="MinWidth" Value="0" />
+                                <Setter Property="MinHeight" Value="0" />
+                                <Setter Property="Margin" Value="0" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="modPageViewModels:PreviewThumbVm">
+                                <Border
+                                    Width="120"
+                                    Height="80"
+                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8">
+                                    <Image Source="{Binding Image, Mode=OneWay}" Stretch="UniformToFill" />
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
                 </Grid>
 
             </Grid>
