@@ -312,11 +312,12 @@
   <data name="Feature_ModDescNoXxmi" xml:space="preserve">
     <value>还没有 XXMI，点「下载 XXMI」拉取便携版，解压即可用。</value>
   </data>
+  <!-- 二开：XXMI 是多游戏 Mod 平台，导入器简称随游戏走，用 {0} 注入 WWMI/ZZMI/GIMI… -->
   <data name="Feature_ModDescReady" xml:space="preserve">
-    <value>WWMI 已就位，开关控制这次启动带不带 Mod。</value>
+    <value>{0} 已就位，开关控制这次启动带不带 Mod。</value>
   </data>
   <data name="Feature_ModDescXxmiReady" xml:space="preserve">
-    <value>XXMI 里设好游戏路径后，它会自动把 WWMI 下载下来。</value>
+    <value>XXMI 里设好游戏路径后，它会自动把 {0} 下载下来。</value>
   </data>
   <data name="Feature_ModPrimaryDownloadXxmi" xml:space="preserve">
     <value>下载 XXMI</value>

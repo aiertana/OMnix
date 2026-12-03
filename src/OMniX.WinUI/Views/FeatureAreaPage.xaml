@@ -73,7 +73,7 @@
                 </Grid>
             </Border>
 
-            <!--  ===== 游戏头像栏：点哪个游戏，下面的资源列表就换成哪个游戏的 =====  -->
+            <!--  ===== 适用范围栏：点哪个游戏，只显示适用于它 + 全局通用的功能 =====  -->
             <Border Grid.Row="1" Style="{ThemeResource OmniXGlassCardStyle}">
                 <StackPanel Spacing="12">
                     <Grid>
@@ -82,19 +82,20 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <!--  标题和内核状态并成一行：「选择游戏 · 「鸣潮」的管理功能已就绪」  -->
-                        <TextBlock
-                            VerticalAlignment="Center"
-                            FontSize="15"
-                            FontWeight="SemiBold"
-                            TextWrapping="WrapWholeWords">
-                            <Run Text="选择游戏" />
-                            <Run
+                        <StackPanel VerticalAlignment="Center" Spacing="2">
+                            <TextBlock
+                                FontSize="15"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource OmniXTextPrimaryBrush}"
+                                Text="适用范围"
+                                TextWrapping="WrapWholeWords" />
+                            <!--  二开：明确告诉用户当前筛选口径，以及卡片徽章的含义  -->
+                            <TextBlock
                                 FontSize="12"
-                                FontWeight="Normal"
                                 Foreground="{ThemeResource OmniXTextSecondaryBrush}"
-                                Text="{Binding KernelStatusText, Mode=OneWay, TargetNullValue={x:Null}}" />
-                        </TextBlock>
+                                Text="{Binding ScopeHint, Mode=OneWay}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
 
                         <StackPanel
                             Grid.Column="1"
@@ -129,7 +130,11 @@
                             <DataTemplate x:DataType="models:GameAvatarItem">
                                 <Button
                                     Padding="6"
+                                    Background="{x:Bind SelectionBackground, Mode=OneWay}"
+                                    BorderBrush="{x:Bind SelectionBorderBrush, Mode=OneWay}"
+                                    BorderThickness="1.5"
                                     Click="GameAvatar_OnClick"
+                                    CornerRadius="12"
                                     Opacity="{x:Bind ItemOpacity, Mode=OneTime}"
                                     Tag="{x:Bind Id}">
                                     <StackPanel
@@ -166,22 +171,57 @@
                 </StackPanel>
             </Border>
 
-            <!--  ===== 功能格子：定宽卡片，按窗口宽度自动换行 =====  -->
-            <ItemsControl Grid.Row="2" ItemsSource="{Binding Plugins}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <controls:WrapPanel
-                            HorizontalSpacing="14"
-                            Orientation="Horizontal"
-                            VerticalSpacing="14" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-
+            <!--  ===== 分类功能格子：分组标题 + 组内卡片；每张卡带适用游戏色条与徽章 =====  -->
+            <ItemsControl Grid.Row="2" ItemsSource="{Binding Groups, Mode=OneWay}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
+                        <StackPanel Margin="0,0,0,24" Spacing="12">
+                            <!--  分组头：色条 + 分类名 + 数量 + 一句说明  -->
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border
+                                    Width="3"
+                                    Height="17"
+                                    VerticalAlignment="Center"
+                                    Background="{ThemeResource OmniXAccentBrush}"
+                                    CornerRadius="2" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontSize="16"
+                                    FontWeight="SemiBold"
+                                    Foreground="{ThemeResource OmniXTextPrimaryBrush}"
+                                    Text="{Binding Title}" />
+                                <Border
+                                    Padding="8,2"
+                                    VerticalAlignment="Center"
+                                    Background="{ThemeResource OmniXCardAltBackgroundBrush}"
+                                    CornerRadius="10">
+                                    <TextBlock
+                                        FontSize="11"
+                                        Foreground="{ThemeResource OmniXTextSecondaryBrush}"
+                                        Text="{Binding CountText}" />
+                                </Border>
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    FontSize="12"
+                                    Foreground="{ThemeResource OmniXTextSecondaryBrush}"
+                                    Text="{Binding Description}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <ItemsControl ItemsSource="{Binding Cards, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <controls:WrapPanel
+                                            HorizontalSpacing="14"
+                                            Orientation="Horizontal"
+                                            VerticalSpacing="14" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
                         <Border
                             Width="288"
-                            Height="272"
+                            Height="292"
                             fx:GlassFx.Attach="True"
                             Background="{ThemeResource OmniXGlassBackgroundBrush}"
                             BorderBrush="{ThemeResource OmniXGlassEdgeBrush}"
@@ -189,12 +229,41 @@
                             CornerRadius="18">
                             <Grid>
                                 <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
                                     <RowDefinition Height="*" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
 
+                                <!--  顶部：游戏识别色条 + 适用范围徽章（鸣潮 / 全局通用）  -->
+                                <StackPanel Grid.Row="0" Spacing="8">
+                                    <Border
+                                        Height="4"
+                                        Background="{Binding ScopeAccent}"
+                                        CornerRadius="18,18,0,0" />
+                                    <Border
+                                        Margin="14,0"
+                                        Padding="9,3"
+                                        HorizontalAlignment="Left"
+                                        Background="{Binding ScopeBadgeBackground}"
+                                        CornerRadius="10">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <Ellipse
+                                                Width="6"
+                                                Height="6"
+                                                VerticalAlignment="Center"
+                                                Fill="{Binding ScopeAccent}" />
+                                            <TextBlock
+                                                FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Foreground="{Binding ScopeAccent}"
+                                                Text="{Binding ScopeLabel}" />
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+
                                 <StackPanel
-                                    Padding="16,22,16,14"
+                                    Grid.Row="1"
+                                    Padding="16,8,16,10"
                                     VerticalAlignment="Center"
                                     Spacing="10">
 
@@ -204,10 +273,20 @@
                                         HorizontalAlignment="Center"
                                         Background="{Binding BadgeBackground}"
                                         CornerRadius="38">
-                                        <FontIcon
-                                            FontSize="30"
-                                            Foreground="{Binding BadgeForeground}"
-                                            Glyph="{Binding Glyph}" />
+                                        <!--  二开：有应用图标（XXMI / F6 / Timbre 的本体 logo）就显示图标，
+                                              没有的卡保留原来的字形图标作回退  -->
+                                        <Grid>
+                                            <Image
+                                                Width="44"
+                                                Height="44"
+                                                Source="{Binding AppIcon}"
+                                                Visibility="{Binding AppIconVisibility}" />
+                                            <FontIcon
+                                                FontSize="30"
+                                                Foreground="{Binding BadgeForeground}"
+                                                Glyph="{Binding Glyph}"
+                                                Visibility="{Binding GlyphVisibility}" />
+                                        </Grid>
                                     </Border>
 
                                     <TextBlock
@@ -265,9 +344,9 @@
                                     </StackPanel>
                                 </StackPanel>
 
-                                <!--  底部两个操作  -->
+                                <!--  底部两个操作（二开：卡片分三行后按钮行从 1 改到 2）  -->
                                 <Border
-                                    Grid.Row="1"
+                                    Grid.Row="2"
                                     BorderBrush="{ThemeResource OmniXCardStrokeBrush}"
                                     BorderThickness="0,1,0,0">
                                     <Grid Height="46">
@@ -348,6 +427,10 @@
                                 </Border>
                             </Grid>
                         </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
                     </DataTemplate>
                 </ItemsControl.ItemTemplate>
             </ItemsControl>

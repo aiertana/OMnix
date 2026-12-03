@@ -42,10 +42,13 @@ public sealed class GameBananaCoreService(
     ///     先读磁盘快照秒开，再后台刷新；刷新成功覆盖快照，失败则沿用旧数据。
     /// </summary>
     public async Task<ApiModSearchResult?> SearchModsAsync(int gameId, string? query, int page = 1,
-        int perPage = 24, string? sort = null, int? categoryId = null, CancellationToken ct = default)
+        int perPage = 24, string? sort = null, int? categoryId = null, CancellationToken ct = default,
+        bool bypassCache = false)
     {
         var key = SearchSnapshotKey(gameId, query, page, perPage, sort, categoryId);
-        var snapshot = LoadSnapshot(key);
+        // 切分类 / 点「刷新」时绕过磁盘快照：旧快照可能是上个版本写错分类时
+        // 留下的，用户会看到「卡片还是别的角色」。网络失败才按当前分类回退。
+        var snapshot = bypassCache ? null : LoadSnapshot(key);
 
         try
         {
@@ -55,10 +58,13 @@ public sealed class GameBananaCoreService(
             if (fresh is not null)
             {
                 SaveSnapshot(key, fresh);
+                return fresh;
             }
-            return fresh ?? snapshot;
+
+            // 强制刷新时宁可报错也不拿旧快照糊弄（上层会显示错误态 + 重试）
+            return bypassCache ? null : snapshot;
         }
-        catch when (snapshot is not null)
+        catch when (!bypassCache && snapshot is not null)
         {
             // 网络失败但有旧快照：显示旧数据，保证商店可用
             return snapshot;
@@ -72,12 +78,15 @@ public sealed class GameBananaCoreService(
     ///     这是客户端侧的近似实现。结果缓存 30 分钟，页面秒显。
     /// </summary>
     public async Task<IReadOnlyList<ApiModSearchRecord>> GetWeeklyPopularAsync(
-        int gameId, int limit = 12, int feedPages = 3, CancellationToken ct = default)
+        int gameId, int limit = 12, int feedPages = 3, CancellationToken ct = default,
+        bool forceRefresh = false)
     {
-        var cached = LoadWeeklySnapshot(gameId);
+        // 「查看全部」/「刷新」带 forceRefresh：跳过 30 分钟缓存重新拉，
+        // 避免用户以为「点了没刷新」。缓存里存完整榜单，按本次 limit 截断返回。
+        var cached = forceRefresh ? null : LoadWeeklySnapshot(gameId);
         if (cached is { Count: > 0 })
         {
-            return cached;
+            return cached.Take(limit).ToList();
         }
 
         var records = new List<ApiModSearchRecord>();
@@ -97,11 +106,13 @@ public sealed class GameBananaCoreService(
             .DistinctBy(r => r.Id)
             .OrderByDescending(r => r.ViewCount ?? 0)
             .ThenByDescending(r => r.LikeCount ?? 0)
-            .Take(limit)
+            // 缓存始终留一份完整榜单（至少 60 条），首页横排取前 12、
+            // 「查看全部」取 60，共用同一份 30 分钟快照。
+            .Take(Math.Max(limit, 60))
             .ToList();
 
         SaveWeeklySnapshot(gameId, popular);
-        return popular;
+        return popular.Take(limit).ToList();
     }
 
     /// <summary>周榜快照：30 分钟过期。</summary>

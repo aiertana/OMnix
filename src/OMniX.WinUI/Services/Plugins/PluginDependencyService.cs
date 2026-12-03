@@ -22,8 +22,21 @@ public sealed class DependencySnapshot
     public string WwmiRoot { get; init; } = string.Empty;
     public string KitDir { get; init; } = string.Empty;
 
+    /// <summary>二开：F6 Launcher（DLSS5 / ReShade 注入启动器）便携版 exe 位置</summary>
+    public string F6LauncherPath { get; init; } = string.Empty;
+
+    /// <summary>二开：Timbre（鸣潮 DX12 启动器，overTone 配套）exe 位置</summary>
+    public string TimbrePath { get; init; } = string.Empty;
+
     public bool XxmiReady =>
         !string.IsNullOrWhiteSpace(XxmiLauncherPath) && File.Exists(XxmiLauncherPath);
+
+    /// <summary>二开：F6 / Timbre 探测到便携 exe 就算就绪，能启动即能用</summary>
+    public bool F6Ready =>
+        !string.IsNullOrWhiteSpace(F6LauncherPath) && File.Exists(F6LauncherPath);
+
+    public bool TimbreReady =>
+        !string.IsNullOrWhiteSpace(TimbrePath) && File.Exists(TimbrePath);
 
     /// <summary>
     ///     WWMI 的两个标志文件：注入用的 d3d11.dll，或 3Dmigoto 的 d3dx.ini
@@ -84,6 +97,15 @@ public sealed class PluginDependencyService
     public const string XxmiRepoUrl = "https://github.com/SpectrumQT/XXMI-Launcher/releases";
     public const string WwmiRepoUrl = "https://github.com/SpectrumQT/WWMI-Package";
     public const string KitRepoUrl = "https://github.com/aiertana/wwmi-dlss5-kit";
+
+    /// <summary>二开：F6 Launcher / Timbre 的官方发布页（未安装时主按钮跳这里）</summary>
+    public const string F6RepoUrl = "https://github.com/thx114/F6-Launcher/releases";
+    public const string TimbreRepoUrl = "https://github.com/tonewright/overtone-releases/releases";
+
+    /// <summary>二开：OMniX 自管的外部工具目录（下载/手动归置都认这里）</summary>
+    public static string ToolsRoot =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "OMniX", "Tools");
 
     private const string KitLatestApi = "https://api.github.com/repos/aiertana/wwmi-dlss5-kit/releases/latest";
     private const string KitZipballUrl = "https://github.com/aiertana/wwmi-dlss5-kit/archive/refs/heads/main.zip";
@@ -167,19 +189,80 @@ public sealed class PluginDependencyService
 
         ApplyGamePathFromXxmi(xxmiRoot);
 
-        _logger.Information("插件依赖检测：XXMI={XxmiRoot} 启动器={Launcher} {Importer}={ImporterRoot}",
+        // 二开：F6 Launcher（原神/绝区零/崩铁/蓝色星原 的 DLSS5、ReShade 注入）与
+        // Timbre（鸣潮 DX12 启动器）都是便携外部工具，探测到 exe 就算装好。
+        var f6Launcher = ResolvePortableTool("F6 Launcher",
+            [@"D:\mod\F6Launcher_Portable_1.4.9.1_x64_Full\F6Launcher.exe"],
+            "F6Launcher*", ["F6Launcher.exe"]);
+        var timbre = ResolvePortableTool("Timbre",
+            [@"D:\mod\Timbre\timbre.exe"],
+            "Timbre*", ["timbre.exe", "Timbre.exe"]);
+
+        _logger.Information("插件依赖检测：XXMI={XxmiRoot} 启动器={Launcher} {Importer}={ImporterRoot} F6={F6} Timbre={Timbre}",
             string.IsNullOrWhiteSpace(xxmiRoot) ? "(未找到)" : xxmiRoot,
             string.IsNullOrWhiteSpace(xxmiLauncher) ? "(未找到)" : xxmiLauncher,
             GameContext.ImporterShortName,
-            string.IsNullOrWhiteSpace(wwmiRoot) ? "(未找到)" : wwmiRoot);
+            string.IsNullOrWhiteSpace(wwmiRoot) ? "(未找到)" : wwmiRoot,
+            string.IsNullOrWhiteSpace(f6Launcher) ? "(未找到)" : f6Launcher,
+            string.IsNullOrWhiteSpace(timbre) ? "(未找到)" : timbre);
 
         return new DependencySnapshot
         {
             XxmiLauncherPath = xxmiLauncher,
             XxmiRoot = xxmiRoot,
             WwmiRoot = wwmiRoot,
-            KitDir = _dlss5.ResolveKitDirectory()
+            KitDir = _dlss5.ResolveKitDirectory(),
+            F6LauncherPath = f6Launcher ?? string.Empty,
+            TimbrePath = timbre ?? string.Empty
         };
+    }
+
+    /// <summary>
+    ///     二开：定位便携外部工具（F6 Launcher / Timbre）。查找顺序：
+    ///     ① 固定候选路径（用户本机的常见位置）→ ② 常见目录下的通配文件夹
+    ///     （D:\mod\F6Launcher*、OMniX\Tools\F6Launcher*）里找 exe。
+    ///     找不到返回 null，功能区卡片会切到「下载插件」引导去 GitHub。
+    /// </summary>
+    private static string? ResolvePortableTool(string label, string[] fixedCandidates,
+        string dirPattern, string[] exeNames)
+    {
+        var logger = Log.ForContext<PluginDependencyService>();
+
+        foreach (var candidate in fixedCandidates)
+        {
+            if (File.Exists(candidate))
+            {
+                logger.Debug("{Tool} 就绪：{Path}", label, candidate);
+                return candidate;
+            }
+        }
+
+        // 通配目录兜底：装在别的盘符/目录名带版本号也能认出来
+        foreach (var root in new[] { @"D:\mod", ToolsRoot })
+        {
+            if (!Directory.Exists(root))
+                continue;
+
+            try
+            {
+                foreach (var dir in Directory.EnumerateDirectories(root, dirPattern, SearchOption.TopDirectoryOnly))
+                foreach (var exeName in exeNames)
+                {
+                    var candidate = Path.Combine(dir, exeName);
+                    if (File.Exists(candidate))
+                    {
+                        logger.Debug("{Tool} 就绪（通配探测）：{Path}", label, candidate);
+                        return candidate;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                logger.Debug(ex, "{Tool} 扫描 {Root} 失败", label, root);
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -294,6 +377,77 @@ public sealed class PluginDependencyService
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     二开：当前游戏导入器目录下的 3DMigoto 本体（如 XXMI Launcher\GIMI\d3d11.dll）。
+    ///     硬链接的源就是它 —— XXMI 启动游戏时注入的就是这个 dll，改名它
+    ///     mod 引擎直接不加载。每家 MI（WWMI / GIMI / SRMI / ZZMI / EFMI…）布局一致。
+    ///     找不到 XXMI 或导入器就返回空串。
+    ///     可能触发带缓存的磁盘定位（首次找不到 XXMI 时会扫盘），调用方放后台跑。
+    /// </summary>
+    public string ResolveImporterLoaderFile()
+    {
+        try
+        {
+            var xxmiRoot = ResolveXxmiInstallation(out _);
+
+            if (string.IsNullOrWhiteSpace(xxmiRoot) || !Directory.Exists(xxmiRoot))
+                return string.Empty;
+
+            var importerDir = ResolveImporterFolder(xxmiRoot);
+
+            if (string.IsNullOrWhiteSpace(importerDir) || !Directory.Exists(importerDir))
+                return string.Empty;
+
+            return Path.Combine(importerDir, "d3d11.dll");
+        }
+        catch (Exception ex)
+        {
+            _logger.Debug(ex, "定位导入器 d3d11.dll 失败");
+            return string.Empty;
+        }
+    }
+
+    /// <summary>
+    ///     二开：切换当前游戏导入器的 Mod 加载 —— 把 d3d11.dll 改名成 .disabled。
+    ///     XXMI 注入不到 mod 引擎，游戏照常跑，改回来就恢复。
+    /// </summary>
+    public Task<bool> SetImporterLoaderAsync(bool enable, string loaderFile)
+    {
+        return Task.Run(() =>
+        {
+            try
+            {
+                var disabled = loaderFile + ".disabled";
+
+                if (enable)
+                {
+                    if (File.Exists(loaderFile))
+                        return true;
+
+                    if (!File.Exists(disabled))
+                        return false;
+
+                    File.Move(disabled, loaderFile);
+                    return true;
+                }
+
+                if (File.Exists(disabled))
+                    return true;
+
+                if (!File.Exists(loaderFile))
+                    return false;
+
+                File.Move(loaderFile, disabled);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug(ex, "切换导入器 d3d11.dll 失败");
+                return false;
+            }
+        });
     }
 
     /// <summary>

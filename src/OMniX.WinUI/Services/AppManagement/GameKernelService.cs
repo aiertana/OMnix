@@ -112,15 +112,83 @@ public sealed class GameKernelService
     /// <summary>
     ///     四款游戏的资源本来就随程序带着（Assets\Games\）。
     ///     这里把它们逐个装成包：资源搬进 GamesData\&lt;游戏&gt;\，管理功能留在 Core。
-    ///     装过的会跳过，所以只有第一次启动才真的搬东西。
+    ///     没装的装一次；装过的检查内置资源有没有更新（新增角色/头像），
+    ///     有更新就同步过去 —— 否则老玩家升级后 characters.json 还是旧的，
+    ///     新增的角色永远不显示。
     /// </summary>
     public void EnsureBuiltinKernels()
     {
         foreach (var game in GameCatalog.All)
         {
             if (!IsInstalled(game.Id) || !HasAssets(game))
+            {
                 Install(game, "builtin");
+                continue;
+            }
+
+            SyncBuiltinAssetsIfUpdated(game);
         }
+    }
+
+    /// <summary>
+    ///     二开：程序升级后把新增的内置资源同步到已经装好的游戏包里。
+    ///     判据是 characters.json 的内容 —— 加了角色它一定变，没变就零写入。
+    ///     同步时只覆盖程序自带的 json 清单；图片只补缺失的，
+    ///     玩家自己放进 Images\ 的头像、以及 Mods\ Presets\ 一概不碰。
+    /// </summary>
+    private void SyncBuiltinAssetsIfUpdated(GameDefinition game)
+    {
+        var builtin = Path.Combine(GameDataRootService.CoreDirectory, "Assets", "Games", game.AssetsFolder);
+        if (!Directory.Exists(builtin))
+            return;
+
+        var sourceManifest = Path.Combine(builtin, "characters.json");
+        if (!File.Exists(sourceManifest))
+            return;
+
+        var target = _dataRoot.GameRoot(game.Id);
+        var targetManifest = Path.Combine(target, "characters.json");
+        if (File.Exists(targetManifest) && FilesEqual(sourceManifest, targetManifest))
+            return;
+
+        SyncDirectory(builtin, target);
+    }
+
+    private static bool FilesEqual(string first, string second)
+    {
+        try
+        {
+            return System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(first))
+                .AsSpan().SequenceEqual(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(second)));
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>补缺失文件 + 更新内置 json 清单。不删目标里的任何东西。</summary>
+    private static void SyncDirectory(string source, string target)
+    {
+        Directory.CreateDirectory(target);
+
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            var destination = Path.Combine(target, Path.GetFileName(file));
+
+            if (!File.Exists(destination))
+            {
+                File.Copy(file, destination, true);
+            }
+            else if (file.EndsWith(".json", StringComparison.OrdinalIgnoreCase) &&
+                     !FilesEqual(file, destination))
+            {
+                File.Copy(file, destination, true);
+            }
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+            SyncDirectory(directory, Path.Combine(target, Path.GetFileName(directory)));
     }
 
     /// <summary>资源是不是真装进包了。只登记了 kernel.json、资源没搬过去的，等于没装好。</summary>

@@ -30,7 +30,8 @@ public partial class ModPageVM : ObservableRecipient
 
     private readonly DispatcherQueue _dispatcherQueue;
     private ICharacterModList _characterModList = null!;
-    private readonly IModdableObject _moddableObject;
+    /// <summary>点卡片时带过来的默认安装目标；商店允许为 null（查看与安装解耦），详情页内再选。</summary>
+    private readonly IModdableObject? _moddableObject;
     private readonly WindowEx _window;
     private List<ModFileInfo> _modFiles = new();
     private GbModId _gbModId = null!;
@@ -62,7 +63,75 @@ public partial class ModPageVM : ObservableRecipient
     /// <summary>安装目标角色可选列表（当前游戏的全部可装角色/NPC/物件）。</summary>
     public ObservableCollection<IModdableObject> InstallTargets { get; } = new();
 
+    /// <summary>
+    ///     二开：下拉显示层。全部角色表（不再只按当前物件分类），已启用在前、
+    ///     未启用在后带「（未启用）」标注 —— 之前下拉一大半是卜灵/西格莉卡这类
+    ///     未实装角色的音译名，用户根本分不清哪个是真实角色。
+    /// </summary>
+    public ObservableCollection<InstallTargetOption> InstallTargetOptions { get; } = new();
+
+    /// <summary>二开：Timbre 式选择器过滤列表（Flyout 里搜索框驱动）。</summary>
+    public ObservableCollection<InstallTargetOption> FilteredInstallTargetOptions { get; } = new();
+
+    /// <summary>选择器搜索词。</summary>
+    [ObservableProperty] private string _targetFilter = string.Empty;
+
+    partial void OnTargetFilterChanged(string value) => RebuildFilteredTargets();
+
+    private void RebuildFilteredTargets()
+    {
+        FilteredInstallTargetOptions.Clear();
+        foreach (var option in InstallTargetOptions)
+        {
+            if (TargetFilter.IsNullOrEmpty() ||
+                option.Display.Contains(TargetFilter, StringComparison.OrdinalIgnoreCase))
+            {
+                FilteredInstallTargetOptions.Add(option);
+            }
+        }
+
+        OnPropertyChanged(nameof(TargetCountText));
+    }
+
+    /// <summary>选择器按钮上的当前角色名。</summary>
+    public string SelectedTargetDisplay =>
+        SelectedInstallTargetOption?.Display ?? "选择角色";
+
+    /// <summary>选择器列表头部的数量文本。</summary>
+    public string TargetCountText => $"{FilteredInstallTargetOptions.Count} 个角色";
+
+    [ObservableProperty] private InstallTargetOption? _selectedInstallTargetOption;
+
     [ObservableProperty] private IModdableObject? _selectedInstallTarget;
+
+    partial void OnSelectedInstallTargetOptionChanged(InstallTargetOption? value)
+    {
+        OnPropertyChanged(nameof(SelectedTargetDisplay));
+        if (value is not null && !ReferenceEquals(SelectedInstallTarget, value.Moddable))
+        {
+            SelectedInstallTarget = value.Moddable;
+        }
+    }
+
+    /// <summary>按对象找回下拉选项（AutoDetect / 记忆匹配后同步显示）。</summary>
+    private void SyncSelectedOption(IModdableObject? target)
+    {
+        SelectedInstallTarget = target;
+        SelectedInstallTargetOption = target is null
+            ? null
+            : InstallTargetOptions.FirstOrDefault(o => ReferenceEquals(o.Moddable, target));
+    }
+
+    /// <summary>兜底匹配到的角色可能不在下拉里（未启用的），补插到最前并同步显示层。</summary>
+    private void EnsureTargetInOptions(IModdableObject target)
+    {
+        if (InstallTargets.All(t => !t.Equals(target)))
+        {
+            InstallTargets.Insert(0, target);
+            InstallTargetOptions.Insert(0, new InstallTargetOption(
+                target.DisplayName ?? target.InternalName.Id, target, true));
+        }
+    }
 
     /// <summary>识别状态提示（自动匹配成功 / 需手动选择）。</summary>
     [ObservableProperty] private string _detectStatusText = string.Empty;
@@ -88,10 +157,24 @@ public partial class ModPageVM : ObservableRecipient
     // 二开：原生画廊与统计（替代空白 WebView 主视图）
     [ObservableProperty] private string _statsText = string.Empty;
 
+    /// <summary>作者行（作者：xxx，来自 ProfilePage 的 _aSubmitter）。</summary>
+    [ObservableProperty] private string _authorText = string.Empty;
+
     [ObservableProperty] private IReadOnlyList<Uri> _previewThumbs = [];
 
     /// <summary>缩略条（字节下载解码后的 220 宽图，与 PreviewThumbs 同序）。</summary>
     public ObservableCollection<PreviewThumbVm> PreviewThumbItems { get; } = new();
+
+    // 二开：右下角画廊指示条（Timbre 式小横条，点击切图 + 「第 x / n」文本）
+    [ObservableProperty] private int _currentPreviewIndex;
+
+    public int PreviewCount => PreviewThumbItems.Count;
+
+    public string PreviewIndexText =>
+        PreviewCount == 0 ? string.Empty : $"第 {CurrentPreviewIndex + 1} / {PreviewCount} 张";
+
+    partial void OnCurrentPreviewIndexChanged(int value) =>
+        OnPropertyChanged(nameof(PreviewIndexText));
 
     /// <summary>已解码的主图（本机 XAML 内建网络下载不通，必须经 HttpClient 拉字节解码）。</summary>
     [ObservableProperty] private Microsoft.UI.Xaml.Media.ImageSource? _previewImage;
@@ -123,6 +206,22 @@ public partial class ModPageVM : ObservableRecipient
         OnPropertyChanged(nameof(NoPreviewVisibility));
     }
 
+    private int _previewLoadGeneration;
+
+    /// <summary>滚轮 / 方向键：切上一张或下一张。刻意不走命令 —— AsyncRelayCommand
+    /// 默认禁止并发，快速滚动时后续 Execute 会被静默吞掉。</summary>
+    public void StepPreview(int delta)
+    {
+        if (delta == 0 || PreviewThumbs.Count < 2)
+        {
+            return;
+        }
+
+        var count = PreviewThumbs.Count;
+        var next = (CurrentPreviewIndex + (delta > 0 ? -1 : 1) + count) % count;
+        _ = SelectPreviewAsync(PreviewThumbs[next]);
+    }
+
     /// <summary>缩略条点击 → 下载同编号的 530 变体并切主图。</summary>
     [RelayCommand]
     private async Task SelectPreviewAsync(Uri? thumb)
@@ -131,6 +230,9 @@ public partial class ModPageVM : ObservableRecipient
         {
             return;
         }
+
+        // 快速滚轮 / 连点缩略图时只让最后一次生效，防止晚到的旧图盖住新图
+        var generation = ++_previewLoadGeneration;
 
         // 缩略地址是 220 变体，主图用同编号的 530 变体；找不到就原样显示
         var index = -1;
@@ -150,7 +252,14 @@ public partial class ModPageVM : ObservableRecipient
         IsPreviewLoading = true;
         try
         {
-            PreviewImage = await LoadPreviewAsync(target).ConfigureAwait(true);
+            var image = await LoadPreviewAsync(target).ConfigureAwait(true);
+            if (generation != _previewLoadGeneration)
+            {
+                return;
+            }
+
+            PreviewImage = image;
+            SetCurrentPreview(index >= 0 ? index : 0);
         }
         catch (Exception e)
         {
@@ -158,8 +267,35 @@ public partial class ModPageVM : ObservableRecipient
         }
         finally
         {
-            IsPreviewLoading = false;
+            if (generation == _previewLoadGeneration)
+            {
+                IsPreviewLoading = false;
+            }
         }
+    }
+
+    /// <summary>标记当前图（指示条高亮 + 「第 x / n」文本）。</summary>
+    private void SetCurrentPreview(int index)
+    {
+        for (var i = 0; i < PreviewThumbItems.Count; i++)
+        {
+            PreviewThumbItems[i].IsCurrent = i == index;
+        }
+
+        CurrentPreviewIndex = index;
+    }
+
+    /// <summary>底部主按钮「安装」：直接装第一个文件（多数 mod 只有一个包）。</summary>
+    [RelayCommand(CanExecute = nameof(IsNotBusy))]
+    private async Task InstallFirstFileAsync()
+    {
+        var first = ModFileInfos.FirstOrDefault();
+        if (first is null)
+        {
+            return;
+        }
+
+        await StartInstallCommand.ExecuteAsync(first);
     }
 
     private IReadOnlyList<Uri> _previewMediumList = [];
@@ -178,6 +314,14 @@ public partial class ModPageVM : ObservableRecipient
                 // SetSourceAsync 返回 WinRT IAsyncAction（不是 Task，没有 ConfigureAwait）
                 await image.SetSourceAsync(stream);
                 PreviewThumbItems.Add(new PreviewThumbVm(thumb, image));
+                OnPropertyChanged(nameof(PreviewCount));
+                OnPropertyChanged(nameof(PreviewIndexText));
+
+                // 首张就绪时若无选中态，标记为当前（主图加载用的就是第一张）
+                if (PreviewThumbItems.Count == 1 && CurrentPreviewIndex == 0)
+                {
+                    SetCurrentPreview(0);
+                }
             }
             catch (Exception e)
             {
@@ -210,13 +354,23 @@ public partial class ModPageVM : ObservableRecipient
 
     private readonly ILogger _logger = App.GetService<ILogger>().ForContext<ModUpdateVM>();
 
-    public ModPageVM(Uri modPage, IModdableObject moddableObject, WindowEx window, CancellationToken ctsToken)
+    /// <summary>
+    ///     二开：宿主窗口可空 —— 详情页现在既可以从独立窗口打开（窗口传 null 之外的实例），
+    ///     也可以内嵌在商店页 overlay 里（window=null，关闭走 CloseRequested 事件）。
+    /// </summary>
+    public event Action? CloseRequested;
+
+    public ModPageVM(Uri modPage, IModdableObject? moddableObject, WindowEx? window, CancellationToken ctsToken)
     {
         _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         _moddableObject = moddableObject;
         ModPage = modPage;
         _window = window;
-        _window.Title = App.GetService<ILanguageLocalizer>().GetLocalizedStringOrDefault("/ModList/Mp_DownloadTitle", App.GetService<ILanguageLocalizer>().GetLocalizedStringOrDefault("/ModList/Mp_DownloadTitle", "下载 Mod 文件"));
+        if (_window is not null)
+        {
+            _window.Title = App.GetService<ILanguageLocalizer>().GetLocalizedStringOrDefault("/ModList/Mp_DownloadTitle", App.GetService<ILanguageLocalizer>().GetLocalizedStringOrDefault("/ModList/Mp_DownloadTitle", "下载 Mod 文件"));
+        }
+
         _ct = ctsToken;
         Initialize();
     }
@@ -230,11 +384,24 @@ public partial class ModPageVM : ObservableRecipient
         }
         catch (OperationCanceledException)
         {
-            _window.Close();
+            RequestClose();
         }
         catch (Exception e)
         {
             await LogErrorAndClose(e);
+        }
+    }
+
+    /// <summary>窗口模式关窗，内嵌模式通知宿主收起 overlay。</summary>
+    private void RequestClose()
+    {
+        if (_window is not null)
+        {
+            _window.Close();
+        }
+        else
+        {
+            CloseRequested?.Invoke();
         }
     }
 
@@ -268,8 +435,14 @@ public partial class ModPageVM : ObservableRecipient
             return;
         }
 
-        _window.Title = $"Downloads for: {_modPageInfo.ModName}";
+        if (_window is not null)
+        {
+            _window.Title = $"安装 Mod：{_modPageInfo.ModName}";
+        }
         ModName = _modPageInfo.ModName ?? string.Empty;
+        AuthorText = string.IsNullOrWhiteSpace(_modPageInfo.AuthorName)
+            ? string.Empty
+            : $"作者：{_modPageInfo.AuthorName}";
 
         // 按网页面包屑的分类名自动识别角色（识别不到保持传入对象，可手动改）
         SuperCategoryText = _modPageInfo.SuperCategoryName ?? "";
@@ -317,27 +490,75 @@ public partial class ModPageVM : ObservableRecipient
         IsWindowBusy = false;
     }
 
-    /// <summary>装填当前游戏全部可安装目标（角色 / NPC / 物件）。</summary>
+    /// <summary>
+    ///     二开：装填安装目标。不再按当前物件的分类取（「Others」分类下会只列
+    ///     自定义物件，莉莉这种真角色反而匹配不上）—— 固定拉全游戏角色表；
+    ///     已启用在前、未启用在后带标注，当前传入对象确保在列。
+    /// </summary>
     private void PopulateInstallTargets()
     {
+        var gameService = App.GetService<IGameService>();
+        var enabledTargets = new List<IModdableObject>();
+        var disabledTargets = new List<IModdableObject>();
+
         try
         {
-            var gameService = App.GetService<IGameService>();
-            var targets = gameService.GetModdableObjects(_moddableObject.ModCategory, GetOnly.Both);
-            foreach (var target in targets)
+            // 角色分类（装皮肤类 mod 的默认落点）；拿不到再退回当前物件的分类。
+            // ModCategory 用全限定 —— 本文件某个 using 里有同名符号遮蔽了枚举
+            var characterCategory = gameService.GetCategories()
+                .FirstOrDefault(c => c.ModCategory == OMniX.Core.GamesService.ModCategory.Character)
+                ?? (_moddableObject is not null
+                    ? gameService.GetCategories().FirstOrDefault(c => c.ModCategory == _moddableObject.ModCategory.ModCategory)
+                    : null);
+
+            if (characterCategory is not null)
             {
-                InstallTargets.Add(target);
+                enabledTargets.AddRange(gameService.GetModdableObjects(characterCategory, GetOnly.Enabled));
+                disabledTargets.AddRange(gameService.GetModdableObjects(characterCategory, GetOnly.Disabled));
+            }
+            else if (_moddableObject is not null)
+            {
+                enabledTargets.AddRange(gameService.GetModdableObjects(_moddableObject.ModCategory, GetOnly.Enabled));
+                disabledTargets.AddRange(gameService.GetModdableObjects(_moddableObject.ModCategory, GetOnly.Disabled));
             }
         }
         catch (Exception e)
         {
             _logger.Warning(e, "加载安装目标角色列表失败");
+            if (_moddableObject is not null)
+            {
+                enabledTargets.Add(_moddableObject);
+            }
         }
 
-        if (InstallTargets.Count == 0)
+        foreach (var target in enabledTargets.Concat(disabledTargets))
         {
-            InstallTargets.Add(_moddableObject);
+            if (InstallTargets.All(t => !t.Equals(target)))
+            {
+                InstallTargets.Add(target);
+                InstallTargetOptions.Add(new InstallTargetOption(
+                    target.DisplayName ?? target.InternalName.Id,
+                    target,
+                    disabledTargets.Contains(target)));
+            }
         }
+
+        // 当前传入对象（点卡片进来时的角色/物件）必须在列
+        if (_moddableObject is not null && InstallTargets.All(t => !t.Equals(_moddableObject)))
+        {
+            InstallTargets.Insert(0, _moddableObject);
+            InstallTargetOptions.Insert(0, new InstallTargetOption(
+                _moddableObject.DisplayName ?? _moddableObject.InternalName.Id, _moddableObject, false));
+        }
+
+        // 商店允许不带角色直接查看详情：此时自动选角色表第一项作为默认安装目标，
+        // 用户仍可在详情页顶部的角色选择器里改。选中会顺带初始化 _characterModList。
+        if (InstallTargets.Count > 0)
+        {
+            SyncSelectedOption(_moddableObject ?? InstallTargets[0]);
+        }
+
+        RebuildFilteredTargets();
     }
 
     /// <summary>
@@ -350,7 +571,7 @@ public partial class ModPageVM : ObservableRecipient
         var gbName = _modPageInfo?.CategoryName;
         if (string.IsNullOrWhiteSpace(gbName))
         {
-            SelectedInstallTarget = _moddableObject;
+            SyncSelectedOption(_moddableObject ?? InstallTargets.FirstOrDefault());
             DetectStatusText = string.Empty;
             return;
         }
@@ -365,11 +586,7 @@ public partial class ModPageVM : ObservableRecipient
                 if (App.GetService<IGameService>()
                         .GetCharacterByIdentifier(gbName, includeDisabledCharacters: true) is { } character)
                 {
-                    if (!InstallTargets.Contains(character))
-                    {
-                        InstallTargets.Insert(0, character);
-                    }
-
+                    EnsureTargetInOptions(character);
                     target = character;
                 }
             }
@@ -386,17 +603,13 @@ public partial class ModPageVM : ObservableRecipient
             var remembered = GbInstallTargetMemory.Lookup(_gbModId?.ModId, normalized);
             if (remembered is not null && ResolveRememberedTarget(remembered) is { } rememberedTarget)
             {
-                if (!InstallTargets.Contains(rememberedTarget))
-                {
-                    InstallTargets.Insert(0, rememberedTarget);
-                }
-
+                EnsureTargetInOptions(rememberedTarget);
                 target = rememberedTarget;
                 fromMemory = true;
             }
         }
 
-        SelectedInstallTarget = target ?? _moddableObject;
+        SyncSelectedOption(target ?? _moddableObject ?? InstallTargets.FirstOrDefault());
         DetectStatusText = target is not null
             ? fromMemory
                 ? $"已按上次安装记忆匹配到角色「{target.DisplayName}」，可手动更改"
@@ -477,14 +690,14 @@ public partial class ModPageVM : ObservableRecipient
             App.GetService<NotificationManager>().ShowNotification(App.GetService<ILanguageLocalizer>().GetLocalizedStringOrDefault("/ModList/Mp_ReadUpdateFailed", App.GetService<ILanguageLocalizer>().GetLocalizedStringOrDefault("/ModList/Mp_ReadUpdateFailed", "读取 Mod 更新信息失败")),
                 e.Message, TimeSpan.FromSeconds(10));
         });
-        _window.Close();
+        RequestClose();
         return Task.CompletedTask;
     }
 
     [RelayCommand(CanExecute = nameof(IsNotBusy))]
     private Task CloseAsync()
     {
-        _window.Close();
+        RequestClose();
         return Task.CompletedTask;
     }
 
@@ -584,7 +797,8 @@ public partial class ModPageVM : ObservableRecipient
         var anyOtherInstalling = ModFileInfos.Any(x =>
             fileInfoVm.FileId != x.FileId && x.Status == ModFileInfoVm.InstallStatus.Installing);
 
-        var canInstall = IsNotBusy && !fileInfoVm.IsBusy &&
+        // 没有安装目标时只让浏览/下载可用，不允许安装（详情页顶部可选角色）
+        var canInstall = SelectedInstallTarget is not null && IsNotBusy && !fileInfoVm.IsBusy &&
                          fileInfoVm.Status == ModFileInfoVm.InstallStatus.Downloaded &&
                          !anyOtherInstalling && fileInfoVm.ArchiveFile is not null;
 
@@ -657,10 +871,14 @@ public partial class ModPageVM : ObservableRecipient
             fileInfoVm.Status = ModFileInfoVm.InstallStatus.Installed;
 
             // 记住这次的安装目标：同 mod / 同网页分类下次自动匹配
-            GbInstallTargetMemory.Remember(
-                _gbModId?.ModId,
-                NormalizeName(_modPageInfo?.CategoryName ?? string.Empty),
-                TargetName(SelectedInstallTarget ?? _moddableObject));
+            var rememberedTarget = SelectedInstallTarget ?? _moddableObject ?? InstallTargets.FirstOrDefault();
+            if (rememberedTarget is not null)
+            {
+                GbInstallTargetMemory.Remember(
+                    _gbModId?.ModId,
+                    NormalizeName(_modPageInfo?.CategoryName ?? string.Empty),
+                    TargetName(rememberedTarget));
+            }
         }
         catch (TaskCanceledException)
         {
@@ -683,5 +901,35 @@ public partial class ModPageVM : ObservableRecipient
     }
 }
 
-/// <summary>画廊缩略条的一项：220 宽缩略图 + 原地址（点击换主图用）。</summary>
-public sealed record PreviewThumbVm(Uri Url, Microsoft.UI.Xaml.Media.ImageSource? Image);
+/// <summary>
+///     画廊缩略条的一项：220 宽缩略图 + 原地址（点击换主图用）。
+///     二开：可通知类（右下角指示条需要 IsCurrent 高亮当前图）。
+/// </summary>
+public sealed class PreviewThumbVm : ObservableObject
+{
+    public Uri Url { get; }
+
+    public Microsoft.UI.Xaml.Media.ImageSource? Image { get; }
+
+    private bool _isCurrent;
+
+    public bool IsCurrent
+    {
+        get => _isCurrent;
+        set => SetProperty(ref _isCurrent, value);
+    }
+
+    public PreviewThumbVm(Uri url, Microsoft.UI.Xaml.Media.ImageSource? image)
+    {
+        Url = url;
+        Image = image;
+    }
+}
+
+/// <summary>
+///     安装目标下拉项：显示名（未启用带标注）+ 真实对象。
+/// </summary>
+public sealed record InstallTargetOption(string Display, IModdableObject Moddable, bool IsDisabled)
+{
+    public override string ToString() => IsDisabled ? $"{Display}（未启用）" : Display;
+}

@@ -33,10 +33,16 @@
 !/mkrelease.ps1
 !/bumpVersion.ps1
 !/*.exe
+# 商城密钥壳（私发，不进公开仓库）：根目录的密钥生成 exe
+/OMniX密钥.exe
 
 # 源码
 !/src/
 !/src/**
+
+# 商城密钥壳（私发，不进公开仓库）：密钥生成器的源码工程。
+# StoreKeyService.cs（主程序侧的激活标记检查）不含密钥材料，正常跟踪。
+/src/StoreKey/
 
 # README 里引用的界面预览图。
 # Images/ 下其它的是原项目旧截图，不放行。

@@ -49,8 +49,12 @@ public sealed class ApiImagesRoot
 
 public sealed class ApiImageUrl
 {
+    /// <summary>预览媒体类型（screenshot / image，也可能夹 video / audio）。</summary>
+    [JsonPropertyName("_sType")] public string? Type { get; init; }
     [JsonPropertyName("_sFile")] public string? ImageId { get; init; }
     [JsonPropertyName("_sBaseUrl")] public string? BaseUrl { get; init; }
     [JsonPropertyName("_sFile530")] public string? File530 { get; init; }
     [JsonPropertyName("_sFile220")] public string? File220 { get; init; }
+    /// <summary>很多 mod 只有首图生成 220/530 变体，其余截图只给 100 宽缩略图。</summary>
+    [JsonPropertyName("_sFile100")] public string? File100 { get; init; }
 }

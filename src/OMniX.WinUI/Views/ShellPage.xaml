@@ -166,11 +166,16 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
-                <!--  二开：原「Mod 安装」占位项改为 GameBanana 在线商店（插件形态，见 GameBananaPage）  -->
-                <NavigationViewItem helpers:NavigationHelper.NavigateTo="OMniX.WinUI.ViewModels.GameBananaStoreVM" Content="GameBanana"
-            l:Uids.Uid="/ShellUi/Shell_NavModInstaller">
+                <!--  二开：GameBanana 在线商店的「密钥激活」壳。
+                      平时显示成普通「Mod 安装」（文案/图标/导航目标都由 ShellPage 按
+                      激活状态改），运行密钥 exe 后才露出 GameBanana 商城。XAML 里
+                      先按未激活写，避免没密钥的人一眼看到商城字样。  -->
+                <NavigationViewItem
+                    x:Name="StoreNavItem"
+                    helpers:NavigationHelper.NavigateTo="OMniX.WinUI.ViewModels.ModInstallerVM"
+                    Content="Mod 安装">
                     <NavigationViewItem.Icon>
-                        <FontIcon FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE719;" />
+                        <FontIcon x:Name="StoreNavIcon" FontFamily="{StaticResource SymbolThemeFontFamily}" Glyph="&#xE896;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
@@ -207,7 +212,7 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="13"
-                            Text="Mod" />
+                            Text="{x:Bind ViewModel.ModToggleText, Mode=OneWay}" />
                         <ToggleSwitch
                             x:Name="ModToggle"
                             MinWidth="0"
@@ -232,7 +237,7 @@
                         <TextBlock
                             VerticalAlignment="Center"
                             FontSize="13"
-                            Text="DLSS5" />
+                            Text="{x:Bind ViewModel.Dlss5ToggleText, Mode=OneWay}" />
                         <ToggleSwitch
                             x:Name="Dlss5Toggle"
                             MinWidth="0"

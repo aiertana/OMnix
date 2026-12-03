@@ -52,6 +52,12 @@ public sealed class PluginManifest
     /// </summary>
     public List<string> Games { get; set; } = [];
 
+    /// <summary>
+    ///     二开：功能分类（launcher / render / effect / tool / store / other）。
+    ///     留空时由管理器按插件 Id/名称推断，老插件不写这个字段也能正常显示。
+    /// </summary>
+    public string Category { get; set; } = string.Empty;
+
     /// <summary>当前是否启用。由管理器写回。</summary>
     public bool Enabled { get; set; }
 

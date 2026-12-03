@@ -16,7 +16,7 @@
 		<WindowsPackageType>None</WindowsPackageType>
 		<BaseOutputPath></BaseOutputPath>
 		<!-- x-release-please-start-version -->
-		<VersionPrefix>1.5.1</VersionPrefix>
+		<VersionPrefix>1.6.0</VersionPrefix>
 		<!-- x-release-please-end -->
 
 		<!-- 二开：署名，会写进 exe 的文件属性(详细信息页) -->
@@ -98,6 +98,10 @@
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<None Update="Assets\Games\**">
+			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+		</None>
+		<!-- 二开：功能区外部工具（XXMI / F6 / Timbre）的应用图标，随程序发布 -->
+		<None Update="Assets\ToolIcons\**">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 		</None>
 		<!-- 二开：首页 Hero 的默认背景图，用户可以右键换成自己的 -->

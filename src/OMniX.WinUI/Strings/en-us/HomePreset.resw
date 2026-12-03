@@ -312,11 +312,12 @@
   <data name="Feature_ModDescNoXxmi" xml:space="preserve">
     <value>No XXMI yet. Tap "Download XXMI" to pull the portable build, unzip it and it works.</value>
   </data>
+  <!-- XXMI supports several games; {0} = the game's model importer (WWMI/ZZMI/GIMI/SRMI...) -->
   <data name="Feature_ModDescReady" xml:space="preserve">
-    <value>WWMI is in place; the switch decides whether this launch loads mods.</value>
+    <value>{0} is in place; the switch decides whether this launch loads mods.</value>
   </data>
   <data name="Feature_ModDescXxmiReady" xml:space="preserve">
-    <value>Set the game path inside XXMI and it downloads WWMI for you.</value>
+    <value>Set the game path inside XXMI and it downloads {0} for you.</value>
   </data>
   <data name="Feature_ModPrimaryDownloadXxmi" xml:space="preserve">
     <value>Download XXMI</value>

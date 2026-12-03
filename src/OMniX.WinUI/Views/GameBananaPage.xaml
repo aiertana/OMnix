@@ -46,10 +46,12 @@
         </DataTemplate>
 
         <!--  二开：卡片模板（主网格与四个首页分区统一用这一份，与网格卡片同款：220 宽、
-              124 图、两行标题、头像+作者+点赞+日期行）  -->
+              124 图、两行标题、头像+作者+点赞+日期行）。高度固定 ——GridView 行高
+              由 item 决定，标题一行/两行的高度差会让行内元素上下错位（堆叠）。  -->
         <DataTemplate x:Key="StoreModCardTemplate">
             <Grid
                 Width="220"
+                Height="204"
                 Margin="4"
                 Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -71,6 +73,7 @@
                     FontSize="13"
                     FontWeight="SemiBold"
                     MaxLines="2"
+                    MinHeight="36"
                     Text="{Binding Name}"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="Wrap" />
@@ -101,25 +104,29 @@
                         </Ellipse>
                     </Grid>
                     <TextBlock
+                        MaxWidth="70"
                         VerticalAlignment="Center"
                         FontSize="11"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="{Binding Author}" />
+                        Text="{Binding Author}"
+                        TextTrimming="CharacterEllipsis" />
                     <StackPanel Orientation="Horizontal" Spacing="3">
                         <FontIcon FontSize="11" Glyph="&#xE8CF;" />
                         <TextBlock FontSize="11" Text="{Binding Likes}" />
                     </StackPanel>
                     <TextBlock
+                        MaxWidth="56"
                         VerticalAlignment="Center"
                         FontSize="11"
                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
-                        Text="{Binding DateText}" />
+                        Text="{Binding DateText}"
+                        TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </Grid>
         </DataTemplate>
     </Page.Resources>
 
-    <Grid Loaded="PageRoot_Loaded">
+    <Grid Loaded="PageRoot_Loaded" SizeChanged="PageRoot_SizeChanged">
 
         <!--  ===== 引导态：插件未安装  =====  -->
         <StackPanel
@@ -182,7 +189,8 @@
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
+                <!--  内容区吃掉剩余高度：首页和结果态共用这一行，靠 Visibility 互斥。
+                      首页内容放进 ScrollViewer 才能在小窗口里往下滚，不再被硬裁。  -->
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
@@ -218,21 +226,14 @@
                     PlaceholderText="搜索 Mod（留空看最新发布）"
                     Text="{x:Bind ViewModel.SearchText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
+                <!--  二开：排序下拉已移除（下拉项吞字 + 分区「查看全部」接管排序切换，
+                      主列表默认按最新发布展示）  -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="0" VerticalAlignment="Center">
                     <FontIcon
                         Margin="0,0,-24,0"
                         FontSize="13"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Glyph="&#xE8CB;" />
-                    <ComboBox
-                        Width="120"
-                        VerticalAlignment="Center"
-                        SelectedIndex="{x:Bind ViewModel.SelectedSortIndex, Mode=TwoWay}">
-                        <ComboBoxItem Content="默认" />
-                        <ComboBoxItem Content="最近更新" />
-                        <ComboBoxItem Content="最多下载" />
-                        <ComboBoxItem Content="最多点赞" />
-                    </ComboBox>
                 </StackPanel>
 
                 <!--  角色筛选（仿原版角色面板）：pill 行之外再给一个弹出的完整角色列表  -->
@@ -265,131 +266,171 @@
                     Content="搜索" />
             </Grid>
 
-            <!--  pill 行：全部 Mod + 全部角色 + Other/Misc + UI，横向排列（原版风格），滚轮横滚  -->
-            <ListView
+            <!--  二开：角色胶囊行（Timbre 式筛选位）常驻 Grid.Row=1：
+                  首页态和结果态都能点，避免点过「查看全部」后筛选行消失、功能全失效。
+                  之前用 ListView：容器布局在内容宽度变化时会重叠错位、点击命中
+                  也跟着跑偏；换成 ScrollViewer + ItemsControl（无容器状态），
+                  点击直接由 RadioButton.Click 承担，不再经过 ItemClick。  -->
+            <ScrollViewer
                 Grid.Row="1"
                 Margin="14,4,14,0"
-                IsItemClickEnabled="True"
-                ItemClick="RootCategoryList_Click"
-                ItemsSource="{x:Bind ViewModel.PillItems, Mode=OneWay}"
+                HorizontalScrollBarVisibility="Hidden"
+                HorizontalScrollMode="Enabled"
                 PointerWheelChanged="PillList_PointerWheelChanged"
-                ScrollViewer.HorizontalScrollBarVisibility="Hidden"
-                ScrollViewer.HorizontalScrollMode="Enabled"
-                ScrollViewer.VerticalScrollMode="Disabled"
-                SelectionMode="None">
-                <ListView.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <StackPanel Orientation="Horizontal" Spacing="6" />
-                    </ItemsPanelTemplate>
-                </ListView.ItemsPanel>
-                <ListView.ItemContainerStyle>
-                    <Style TargetType="ListViewItem">
-                        <Setter Property="Padding" Value="0" />
-                        <Setter Property="MinWidth" Value="0" />
-                        <Setter Property="MinHeight" Value="0" />
-                        <Setter Property="Margin" Value="0" />
-                    </Style>
-                </ListView.ItemContainerStyle>
-                <ListView.ItemTemplate>
-                    <DataTemplate>
-                        <!--  纯视觉 pill：点击由 ListView.ItemClick 承担，RB 关闭命中测试  -->
-                        <RadioButton
-                            IsChecked="{Binding IsSelected, Mode=OneWay}"
-                            IsHitTestVisible="False"
-                            Template="{StaticResource StorePillTemplate}">
-                            <RadioButton.Content>
-                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Image
-                                        Width="16"
-                                        Height="16"
-                                        Source="{Binding Icon, Mode=OneWay}"
-                                        Visibility="{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}" />
-                                    <TextBlock Text="{Binding DisplayName}" />
-                                    <TextBlock
-                                        FontSize="11"
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        Text="{Binding CountText}" />
-                                </StackPanel>
-                            </RadioButton.Content>
-                        </RadioButton>
-                    </DataTemplate>
-                </ListView.ItemTemplate>
-            </ListView>
+                VerticalScrollMode="Disabled">
+                <ItemsControl ItemsSource="{x:Bind ViewModel.PillItems, Mode=OneWay}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="6" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <RadioButton
+                                Click="PillRadio_Click"
+                                GroupName="StorePills"
+                                IsChecked="{Binding IsSelected, Mode=OneWay}"
+                                Template="{StaticResource StorePillTemplate}">
+                                <RadioButton.Content>
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Image
+                                            Width="16"
+                                            Height="16"
+                                            Source="{Binding Icon, Mode=OneWay}"
+                                            Visibility="{Binding HasIcon, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                        <TextBlock Text="{Binding DisplayName}" />
+                                        <TextBlock
+                                            FontSize="11"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding CountText}" />
+                                    </StackPanel>
+                                </RadioButton.Content>
+                            </RadioButton>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
 
             <!--  二开：首页分区容器（四个区块纵排。以前各占 Grid.Row=2，Grid 同一行
                   的多个子元素直接叠加渲染 —— 图带/标题/按钮全叠一起，点击命中的
-                  还是叠在最上层的那个，看起来就像「点了没反应」。）  -->
-            <StackPanel Grid.Row="2" Spacing="8">
+                  还是叠在最上层的那个，看起来就像「点了没反应」。）
+                  仅首页态显示；选角色/分类后切到结果网格。  -->
+            <!--  二开：首页整块改成可垂直滚动。以前四个分区直接摆在 Auto 行里，
+                  窗口一矮，下面的分区被裁掉且滚轮滚不动 —— 现在内容区固定占
+                  Grid.Row=2 的 * 高度，超出部分由这个 ScrollViewer 接管。  -->
+            <ScrollViewer
+                x:Name="HomeScroll"
+                Grid.Row="2"
+                HorizontalScrollMode="Disabled"
+                VerticalScrollBarVisibility="Auto"
+                VerticalScrollMode="Enabled"
+                Visibility="{x:Bind ViewModel.HomeVisibility, Mode=OneWay}"
+                ZoomMode="Disabled">
+                <StackPanel Spacing="8">
 
-            <!--  二开：顶部大 banner（参考站首页那种整幅主视觉 + 左侧信息区）。
-                  数据复用月榜前 5 条；FlipView 自带左右箭头与指示点，手动切换。
-                  配色全部走 OmniX* 浅色资源，不引入黑底/金色。  -->
-            <Border
+            <!--  二开：顶部大 banner（本周最受欢迎前 3 的自动轮播主视觉）。
+                  整个 banner 无边框无底色，透明融合管理器背景；限宽居中，
+                  保持参考稿 1200x280 的视觉比例。右侧图片区是唯一视觉块：
+                  图片直接填进斜切四边形的 Path（ImageBrush = 真裁剪），
+                  斜切处直接透出真实页面背景 —— 没有任何覆盖色蒙版。  -->
+            <Grid
+                MaxWidth="1500"
                 Margin="14,10,14,0"
-                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                BorderThickness="1"
-                CornerRadius="16"
+                HorizontalAlignment="Center"
                 Visibility="{x:Bind ViewModel.BannerVisibility, Mode=OneWay}">
                 <FlipView
-                    Height="240"
-                    ItemsSource="{x:Bind ViewModel.BannerItems, Mode=OneWay}">
+                    x:Name="BannerFlip"
+                    Height="280"
+                    Background="Transparent"
+                    ItemsSource="{x:Bind ViewModel.BannerItems, Mode=OneWay}"
+                    SelectedIndex="{x:Bind ViewModel.BannerIndex, Mode=TwoWay}"
+                    Loaded="BannerFlip_Loaded">
                     <FlipView.ItemTemplate>
                         <DataTemplate>
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="1.1*" />
+                                    <ColumnDefinition Width="0.42*" />
+                                    <ColumnDefinition Width="0.58*" />
                                 </Grid.ColumnDefinitions>
 
+                                <!--  左：文字信息与按钮，全部透明融合  -->
                                 <StackPanel
-                                    Margin="22"
+                                    Margin="30,20,20,20"
                                     VerticalAlignment="Center"
-                                    Spacing="8">
+                                    Spacing="0">
                                     <TextBlock
-                                        FontSize="22"
-                                        FontWeight="Bold"
+                                        Margin="0,0,0,6"
+                                        FontSize="14"
+                                        Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                                        Text="本周最受欢迎" />
+                                    <TextBlock
+                                        Margin="0,0,0,10"
+                                        FontSize="40"
+                                        FontWeight="SemiBold"
                                         MaxLines="2"
                                         Text="{Binding Name}"
                                         TextTrimming="CharacterEllipsis"
                                         TextWrapping="Wrap" />
-                                    <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <StackPanel Margin="0,0,0,18" Orientation="Horizontal" Spacing="12">
                                         <TextBlock
-                                            FontSize="12"
+                                            FontSize="16"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Text="{Binding Author}" />
                                         <TextBlock
-                                            FontSize="12"
+                                            FontSize="16"
                                             Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                             Text="{Binding DateText}" />
-                                        <StackPanel Orientation="Horizontal" Spacing="3">
-                                            <FontIcon FontSize="12" Glyph="&#xE8CF;" />
-                                            <TextBlock FontSize="12" Text="{Binding Likes}" />
-                                        </StackPanel>
                                     </StackPanel>
-                                    <StackPanel
-                                        Margin="0,6,0,0"
-                                        Orientation="Horizontal"
-                                        Spacing="10">
+                                    <StackPanel Orientation="Horizontal" Spacing="12">
                                         <Button
+                                            Background="#FFECF3"
                                             Click="BannerMod_Click"
                                             Content="查看详情"
-                                            Style="{StaticResource OmniXSoftButtonStyle}" />
+                                            CornerRadius="20"
+                                            Foreground="#ED6FA5"
+                                            Padding="16,8"
+                                            FontSize="15"
+                                            Opacity="0.9" />
                                         <Button
+                                            Background="#5CA2F5"
                                             Click="BannerMod_Click"
-                                            Content="下载 / 添加到库"
-                                            Style="{StaticResource OmniXAccentButtonStyle}" />
+                                            Content="添加到库"
+                                            CornerRadius="20"
+                                            Foreground="White"
+                                            Padding="18,8"
+                                            FontSize="15"
+                                            Opacity="0.9" />
                                     </StackPanel>
                                 </StackPanel>
 
-                                <Border Grid.Column="1" Background="{ThemeResource LayerFillColorDefaultBrush}">
-                                    <Image Source="{Binding Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
-                                </Border>
+                                <!--  右：斜切图片区。Path 几何 = 参考稿的斜切四边形
+                                      （顶部全宽、底部从 14% 开始），ImageBrush 真裁剪，
+                                      无背景无蒙版，斜线外直接是管理器背景。  -->
+                                <Path Grid.Column="1" Stretch="Fill">
+                                    <Path.Data>
+                                        <PathGeometry>
+                                            <PathFigure StartPoint="0,0" IsClosed="True">
+                                                <LineSegment Point="1,0" />
+                                                <LineSegment Point="1,1" />
+                                                <LineSegment Point="0.14,1" />
+                                            </PathFigure>
+                                        </PathGeometry>
+                                    </Path.Data>
+                                    <Path.Fill>
+                                        <ImageBrush
+                                            ImageSource="{Binding Thumbnail, Mode=OneWay}"
+                                            Stretch="UniformToFill" />
+                                    </Path.Fill>
+                                </Path>
                             </Grid>
                         </DataTemplate>
                     </FlipView.ItemTemplate>
                 </FlipView>
-            </Border>
+            </Grid>
+
+            <!--  角色胶囊行已上移到 Grid.Row=1：首页态和结果态都常驻可见，
+                  点过「查看全部」之后依然能随时切角色 / 回全部分区。  -->
+
             <!--  本周最受欢迎（拉最近动态按热度排，30 分钟缓存，外网慢不阻塞列表）  -->
             <StackPanel
                 Margin="14,6,14,0"
@@ -403,22 +444,25 @@
                         Height="14"
                         IsActive="{x:Bind ViewModel.IsWeeklyLoading, Mode=OneWay}"
                         Visibility="{x:Bind ViewModel.WeeklyLoadingVisibility, Mode=OneWay}" />
-                    <!--  「查看全部」：把主列表切到最多点赞排序（仿 GameBanana 官网首页分区）  -->
+                    <!--  「查看全部」：把完整周榜填进主列表（week 特殊处理，不走排序端点）  -->
                     <HyperlinkButton
                         Margin="-8,-6,0,-8"
                         Padding="6"
                         Command="{x:Bind ViewModel.ViewAllSectionCommand}"
-                        CommandParameter="3"
+                        CommandParameter="week"
                         Content="查看全部" />
                 </StackPanel>
                 <ListView
+                    Loaded="CardRow_Loaded"
                     Height="210"
                     IsItemClickEnabled="True"
                     ItemClick="ResultCard_Click"
                     ItemsSource="{x:Bind ViewModel.WeeklyPopular, Mode=OneWay}"
                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                     ScrollViewer.HorizontalScrollMode="Enabled"
-                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                    ScrollViewer.VerticalScrollMode="Enabled"
+                    ScrollViewer.IsVerticalScrollChainingEnabled="True"
                     SelectionMode="None">
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -464,13 +508,16 @@
                         Content="{x:Bind ViewModel.NewTotalText, Mode=OneWay}" />
                     </StackPanel>
                     <ListView
+                    Loaded="CardRow_Loaded"
                     Height="210"
                     IsItemClickEnabled="True"
                     ItemClick="ResultCard_Click"
                     ItemsSource="{x:Bind ViewModel.NewThisWeek, Mode=OneWay}"
                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                     ScrollViewer.HorizontalScrollMode="Enabled"
-                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                    ScrollViewer.VerticalScrollMode="Enabled"
+                    ScrollViewer.IsVerticalScrollChainingEnabled="True"
                     SelectionMode="None">
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -516,13 +563,16 @@
                         Content="{x:Bind ViewModel.MonthlyTotalText, Mode=OneWay}" />
                     </StackPanel>
                     <ListView
+                    Loaded="CardRow_Loaded"
                     Height="210"
                     IsItemClickEnabled="True"
                     ItemClick="ResultCard_Click"
                     ItemsSource="{x:Bind ViewModel.MonthlyPopular, Mode=OneWay}"
                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                     ScrollViewer.HorizontalScrollMode="Enabled"
-                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                    ScrollViewer.VerticalScrollMode="Enabled"
+                    ScrollViewer.IsVerticalScrollChainingEnabled="True"
                     SelectionMode="None">
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -568,13 +618,16 @@
                         Content="{x:Bind ViewModel.DownloadTotalText, Mode=OneWay}" />
                     </StackPanel>
                     <ListView
+                    Loaded="CardRow_Loaded"
                     Height="210"
                     IsItemClickEnabled="True"
                     ItemClick="ResultCard_Click"
                     ItemsSource="{x:Bind ViewModel.MostDownloaded, Mode=OneWay}"
                     ScrollViewer.HorizontalScrollBarVisibility="Hidden"
                     ScrollViewer.HorizontalScrollMode="Enabled"
-                    ScrollViewer.VerticalScrollMode="Disabled"
+                    ScrollViewer.VerticalScrollBarVisibility="Hidden"
+                    ScrollViewer.VerticalScrollMode="Enabled"
+                    ScrollViewer.IsVerticalScrollChainingEnabled="True"
                     SelectionMode="None">
                     <ListView.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -600,6 +653,7 @@
                     </StackPanel>
 
               </StackPanel>
+                </ScrollViewer>
 
             <Popup
                 x:Name="SubCategoryPopup"
@@ -653,30 +707,99 @@
                 </Border>
             </Popup>
 
-            <!--  结果网格  -->
-            <ScrollView Grid.Row="3">
-                <GridView
-                    Padding="14,0,14,10"
-                    IsItemClickEnabled="True"
-                    ItemClick="ResultCard_Click"
-                    ItemsSource="{x:Bind ViewModel.Results, Mode=OneWay}"
-                    SelectionMode="None">
-                    <GridView.ItemTemplate>
-                          <!--  二开：与分区卡片统一 —— 直接复用页面资源里的 StoreModCardTemplate。
-                                页面根的 x:Bind 在 DataTemplate 里会踩 XamlCompiler 的坑，一律走 DataContext Binding。  -->
-                          <DataTemplate>
-                              <ContentPresenter
-                                  ContentTemplate="{StaticResource StoreModCardTemplate}"
-                                  Content="{Binding}" />
-                          </DataTemplate>
-                      </GridView.ItemTemplate>
-                </GridView>
-            </ScrollView>
+            <!--  结果态：筛选条（在浏览谁 + 返回全部）+ 结果网格  -->
+            <Grid Grid.Row="2" Visibility="{x:Bind ViewModel.ResultsVisibility, Mode=OneWay}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
 
-            <!--  底栏：状态 + 加载更多  -->
-            <Grid Grid.Row="4" Padding="14,10" ColumnSpacing="10">
+                <Border
+                    Margin="14,4,14,4"
+                    Padding="12,6"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontWeight="SemiBold"
+                                Text="{x:Bind ViewModel.FilterTitleText, Mode=OneWay, FallbackValue=''}" />
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="的 Mod" />
+                            <HyperlinkButton
+                                Margin="6,0,0,0"
+                                Click="BackToAll_Click"
+                                Content="← 返回全部" />
+                            <ProgressRing
+                                Width="14"
+                                Height="14"
+                                Margin="6,0,0,0"
+                                IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" />
+                        </StackPanel>
+
+                        <!--  Timbre 式结果态排序 tabs：切排序即换浏览状态重新加载  -->
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="排序" />
+                            <ToggleButton
+                                Click="SortTab_Click"
+                                Content="最新发布"
+                                IsChecked="{x:Bind ViewModel.SortTab0Active, Mode=OneWay}"
+                                Tag="0" />
+                            <ToggleButton
+                                Click="SortTab_Click"
+                                Content="最近更新"
+                                IsChecked="{x:Bind ViewModel.SortTab1Active, Mode=OneWay}"
+                                Tag="1" />
+                            <ToggleButton
+                                Click="SortTab_Click"
+                                Content="下载最多"
+                                IsChecked="{x:Bind ViewModel.SortTab2Active, Mode=OneWay}"
+                                Tag="2" />
+                            <ToggleButton
+                                Click="SortTab_Click"
+                                Content="最多点赞"
+                                IsChecked="{x:Bind ViewModel.SortTab3Active, Mode=OneWay}"
+                                Tag="3" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <ScrollView Grid.Row="1">
+                    <GridView
+                        Padding="14,0,14,10"
+                        IsItemClickEnabled="True"
+                        ItemClick="ResultCard_Click"
+                        ItemsSource="{x:Bind ViewModel.Results, Mode=OneWay}"
+                        SelectionMode="None">
+                        <GridView.ItemTemplate>
+                              <!--  二开：与分区卡片统一 —— 直接复用页面资源里的 StoreModCardTemplate。
+                                    页面根的 x:Bind 在 DataTemplate 里会踩 XamlCompiler 的坑，一律走 DataContext Binding。  -->
+                              <DataTemplate>
+                                  <ContentPresenter
+                                      ContentTemplate="{StaticResource StoreModCardTemplate}"
+                                      Content="{Binding}" />
+                              </DataTemplate>
+                          </GridView.ItemTemplate>
+                    </GridView>
+                </ScrollView>
+            </Grid>
+
+            <!--  底栏：状态 + 错误重试 + 手动刷新 + 加载更多  -->
+            <Grid Grid.Row="3" Padding="14,10" ColumnSpacing="10">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
@@ -687,12 +810,50 @@
                     Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
                     TextTrimming="CharacterEllipsis" />
 
-                <Button
+                <StackPanel
                     Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    Visibility="{x:Bind ViewModel.ErrorVisibility, Mode=OneWay}">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        FontSize="12"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                    <Button Command="{x:Bind ViewModel.RefreshCommand}" Content="重试" />
+                </StackPanel>
+
+                <Button
+                    Grid.Column="2"
+                    Command="{x:Bind ViewModel.RefreshCommand}"
+                    Content="刷新"
+                    ToolTipService.ToolTip="强制重新加载当前列表（绕过周榜缓存）" />
+
+                <Button
+                    Grid.Column="3"
                     Command="{x:Bind ViewModel.LoadMoreCommand}"
                     Content="加载更多"
+                    IsEnabled="{x:Bind ViewModel.CanLoadMore, Mode=OneWay}"
                     Visibility="{x:Bind ViewModel.LoadMoreVisibility, Mode=OneWay}" />
             </Grid>
+        </Grid>
+
+        <!--  二开：Mod 详情内嵌 overlay（Timbre 式页面内导航，不再弹独立窗口）。
+              平时 Collapsed，点卡片时 code-behind 注入 GbModDetailView 并置 Visible。
+              二开：不要遮罩 / 浮层 / 圆角 / 投影 —— 那些会变成「多个黑框」。
+              这里直接用主窗口 ShellPage 同一个背景画刷铺满，内容透明无边框，
+              视觉上等同切到另一个管理页面，完全融进主程序背景。  -->
+        <Grid
+            x:Name="DetailOverlay"
+            Background="{ThemeResource OmniXPageBackgroundBrush}"
+            Visibility="Collapsed">
+            <ContentControl
+                x:Name="DetailHost"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                VerticalContentAlignment="Stretch" />
         </Grid>
     </Grid>
 </Page>

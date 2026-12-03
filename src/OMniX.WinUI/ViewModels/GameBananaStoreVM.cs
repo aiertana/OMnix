@@ -34,6 +34,57 @@ public partial class GameBananaStoreVM : ObservableRecipient
     private readonly IGameService _gameService = App.GetService<IGameService>();
     private readonly IWindowManagerService _windowManager = App.GetService<IWindowManagerService>();
 
+    /// <summary>
+    ///     WinUI 3 的 await 不保证回到 UI 线程（项目里其它服务也踩过这个坑）。
+    ///     拿不到当前线程队列时退回主窗口队列 —— Results 等绑定集合必须在 UI
+    ///     线程改，否则 GridView 收不到有效的 CollectionChanged，表现就是
+    ///     「标题/胶囊切了、卡片还是上一个角色，切到别的页面再回来才对」。
+    /// </summary>
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue? _uiDispatcher =
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() ?? App.MainWindow?.DispatcherQueue;
+
+    /// <summary>把 UI 写入切回 DispatcherQueue 线程并等它执行完（结果应用用）。</summary>
+    private Task RunOnUiAsync(Action action)
+    {
+        if (_uiDispatcher is null || _uiDispatcher.HasThreadAccess)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_uiDispatcher.TryEnqueue(() =>
+            {
+                try
+                {
+                    action();
+                    tcs.SetResult();
+                }
+                catch (Exception e)
+                {
+                    tcs.SetException(e);
+                }
+            }))
+        {
+            tcs.SetException(new InvalidOperationException("UI 线程队列不可用"));
+        }
+
+        return tcs.Task;
+    }
+
+    /// <summary>把 UI 写入投到 UI 线程、不等待（状态栏 / 加载环之类用）。</summary>
+    private void RunOnUi(Action action)
+    {
+        if (_uiDispatcher is null || _uiDispatcher.HasThreadAccess)
+        {
+            action();
+        }
+        else
+        {
+            _uiDispatcher.TryEnqueue(() => action());
+        }
+    }
+
     /// <summary>GameBanana 的游戏编号。全部游戏都已确认并接入（12 月逐个在 GameBanana 上核对过）。</summary>
     /// <summary>
     ///     支持在线商店的游戏 → GameBanana 分区号（Generic_Game 过滤值）。
@@ -81,8 +132,14 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
     partial void OnIsWeeklyLoadingChanged(bool value) => OnPropertyChanged(nameof(WeeklyLoadingVisibility));
 
-    // 二开：首页大 banner（官网那种整幅大图轮播）。数据复用月榜前 5 条。
+    // 二开：首页大 banner（本周最受欢迎前 3 的自动轮播主视觉）。
     public ObservableCollection<StoreModCardVm> BannerItems { get; } = new();
+
+    /// <summary>banner 当前页（FlipView 双向绑定，自动轮换与手动切共用）。</summary>
+    [ObservableProperty] private int _bannerIndex;
+
+    /// <summary>banner 轮换计时器（数据就绪后启动，5 秒一换）。</summary>
+    private Microsoft.UI.Dispatching.DispatcherQueueTimer? _bannerTimer;
 
     public Microsoft.UI.Xaml.Visibility BannerVisibility =>
         BannerItems.Count > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
@@ -143,7 +200,13 @@ public partial class GameBananaStoreVM : ObservableRecipient
     private string? _lastQuery;
     private string? _lastSort;
 
-    public ObservableCollection<StoreModCardVm> Results { get; } = new();
+    /// <summary>
+    ///     结果列表。刻意做成可通知属性：每次加载完整体替换实例，触发
+    ///     PropertyChanged("Results") 让 x:Bind 重新赋值 GridView.ItemsSource。
+    ///     这等价于「切到别的页面再回来」的控件重建，但直接发生在点击链路里，
+    ///     不依赖 CollectionChanged 是否被虚拟化容器正确接收。
+    /// </summary>
+    [ObservableProperty] private ObservableCollection<StoreModCardVm> _results = new();
     public ObservableCollection<CharacterOptionVm> Characters { get; } = new();
     public ObservableCollection<CategoryOptionVm> RootCategories { get; } = new();
     public ObservableCollection<CategoryOptionVm> SubCategories { get; } = new();
@@ -217,6 +280,28 @@ public partial class GameBananaStoreVM : ObservableRecipient
     /// <summary>加载代次：搜索条件变化时 +1，过期结果（旧代次）直接丢弃，防并发写串。</summary>
     private int _loadGeneration;
 
+    /// <summary>
+    ///     当前浏览条件的唯一键（游戏 / 关键词 / 排序 / 分类 / 周榜模式）。
+    ///     请求回来时复核一次：哪怕 generation 侥幸对上，只要浏览条件已经变了，
+    ///     整批结果也丢弃 —— 防止「上一个角色 / 全部 Mod」的卡片混进新列表。
+    /// </summary>
+    private string _activeViewKey = string.Empty;
+
+    /// <summary>
+    ///     当前浏览条件（显式固化，对齐独立插件版「直接按 cat_id 查」的做法）。
+    ///     以前 BuildRequest 直接读 SelectedSubCategory / SelectedRootCategory /
+    ///     SearchText 这些 XAML 选中态：分类加载、会话恢复、自动定位安装角色等
+    ///     异步流程随时会改写它们，结果就是「点了 Verina 却按 Skins 全量（2932 条）
+    ///     发请求」。现在只有用户主动切分类/排序/搜索才会改这三个字段。
+    /// </summary>
+    private string? _activeQuery;
+    private string? _activeSort;
+    private int? _activeCategoryId;
+    private bool _browseInitialized;
+
+    private static string MakeViewKey(int gameId, string? query, string? sort, int? categoryId, string? sectionViewMode) =>
+        $"{gameId}|{query ?? ""}|{sort ?? ""}|{categoryId?.ToString() ?? ""}|{sectionViewMode ?? ""}";
+
     partial void OnSubCategoryFilterChanged(string value) => RebuildFilteredSubCategories();
 
     private void RebuildFilteredSubCategories()
@@ -254,6 +339,8 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
         SelectedRootCategory = root;
         SelectedSubCategory = null;
+        _activeQuery = null;
+        _activeCategoryId = root.Id; // 根分类整体；null = 全部 Mod
 
         _allSubCategories.Clear();
         SubCategories.Clear();
@@ -289,8 +376,8 @@ public partial class GameBananaStoreVM : ObservableRecipient
             }
         }
 
-        // 无子分类的一级（Other/Misc、UI）也要刷新列表
-        SearchCommand.Execute(null);
+        // 无子分类的一级（Other/Misc、UI）也要刷新列表（直接调，理由同上）
+        Reload(forceRefresh: true);
     }
 
     /// <summary>角色面板里点了一个角色：互斥选中并重刷。</summary>
@@ -308,19 +395,69 @@ public partial class GameBananaStoreVM : ObservableRecipient
         }
 
         SelectedSubCategory = sub;
-        SearchCommand.Execute(null);
+        _activeQuery = null;
+        _activeCategoryId = sub.Id; // 「全部」= 根分类 id，角色 = GB 子分类 id
+        Reload(forceRefresh: true);
     }
 
-    /// <summary>顶部角色面板对应的根分类 Id（Skins），面板打开时懒加载其子分类。</summary>
+    /// <summary>顶部角色面板对应的根分类 Id（各游戏叫法不同，见 CharacterRootNames）。</summary>
     private int? _pickerRootCategoryId;
+
+    /// <summary>角色列表实际来源的分类 Id：多数游戏 == 根分类，原神是 Skins 下的 Characters。</summary>
+    private int? _characterLeafCategoryId;
+
+    /// <summary>
+    ///     各游戏「角色所在的分类」叫法不同：鸣潮 Skins、原神 Skins/Characters、
+    ///     绝区零 Character Skins / Bangboo Skins。按优先级尝试，别再只认 "Skins"。
+    /// </summary>
+    private static readonly string[] CharacterRootNames =
+    {
+        "Skins", "Character Skins", "Characters", "Character", "Character Models",
+        "Bangboo Skins", "Character & Skins", "Skins & Characters"
+    };
+
+    private static bool IsCharacterGroupName(string name) =>
+        name.Equals("Characters", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("Character Skins", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("Character", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("Character Models", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>按名字优先级列出可能的角色根分类（精确 → 模糊兜底，去重）。</summary>
+    private IEnumerable<CategoryOptionVm> CharacterRootCandidates()
+    {
+        var seen = new HashSet<CategoryOptionVm>();
+        foreach (var name in CharacterRootNames)
+        {
+            var exact = RootCategories.FirstOrDefault(
+                c => c.DisplayName.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (exact is not null && seen.Add(exact))
+            {
+                yield return exact;
+            }
+        }
+
+        foreach (var c in RootCategories.Where(c =>
+                     (c.DisplayName.Contains("character", StringComparison.OrdinalIgnoreCase) ||
+                      c.DisplayName.Contains("skin", StringComparison.OrdinalIgnoreCase)) &&
+                     !c.DisplayName.Contains("misc", StringComparison.OrdinalIgnoreCase)))
+        {
+            if (seen.Add(c))
+            {
+                yield return c;
+            }
+        }
+    }
 
     /// <summary>名字规范化：去空格/连字符/下划线 + 小写，用于角色中英名匹配。</summary>
     private static string NormalizeName(string name) =>
         name.Replace(" ", "").Replace("-", "").Replace("_", "").ToLowerInvariant();
 
     /// <summary>
-    ///     打开顶部角色面板前确保数据已就绪：面板数据独立于 pill 二级，
-    ///     首次打开时按 Skins 根分类拉一次子分类（失败静默，面板为空列表）。
+    ///     打开顶部角色面板前确保数据已就绪。
+    ///     以前只认根分类名 "Skins"：原神叫 Skins 但下面还有一层
+    ///     Weapons / Characters / Entities-NPCs，真正的 127 个角色在 Characters
+    ///     里，于是 pill 行显示成大类（"上一级的"），切到别的游戏也一样。
+    ///     现在按名字优先级找角色根，必要时再往下钻一层到真正的角色级。
     /// </summary>
     [RelayCommand]
     private async Task EnsureCharacterPickerAsync()
@@ -330,32 +467,81 @@ public partial class GameBananaStoreVM : ObservableRecipient
             return;
         }
 
-        var skinsRoot = RootCategories.FirstOrDefault(
-            c => c.DisplayName.Equals("Skins", StringComparison.OrdinalIgnoreCase));
-        if (skinsRoot?.Id is not { } rootId)
+        foreach (var candidate in CharacterRootCandidates().ToList())
         {
-            return;
-        }
-
-        _pickerRootCategoryId = rootId;
-        try
-        {
-            var subs = await _gameBanana.GetSubCategoriesAsync(rootId).ConfigureAwait(true);
-            _allSubCategories.Clear();
-            SubCategories.Clear();
-            // 首项「全部」= Skins 整体
-            _allSubCategories.Add(new CategoryOptionVm("全部", new GbCategoryItem(rootId, skinsRoot.DisplayName)));
-            foreach (var sub in subs)
+            if (candidate.Id is not { } rootId)
             {
-                _allSubCategories.Add(new CategoryOptionVm(sub.Name, sub));
+                continue;
             }
 
-            RebuildFilteredSubCategories();
-            RebuildPillItems();
-        }
-        catch (Exception e)
-        {
-            _logger.Warning(e, "角色面板加载子分类失败");
+            IReadOnlyList<GbCategoryItem> subs;
+            try
+            {
+                subs = await _gameBanana.GetSubCategoriesAsync(rootId).ConfigureAwait(true);
+            }
+            catch (Exception e)
+            {
+                _logger.Debug(e, "角色根分类 {Name} 子分类加载失败", candidate.DisplayName);
+                continue;
+            }
+
+            if (subs.Count == 0)
+            {
+                continue;
+            }
+
+            var leafId = rootId;
+            var extraCategories = new List<GbCategoryItem>();
+
+            // 有些游戏（原神）角色根下还是大类：Skins → Weapons / Characters /
+            // Entities-NPCs → 各角色。若存在 Characters 且它下面更细，就钻一层，
+            // 同时把兄弟大类（Weapons / Entities-NPCs）保留成可点的 pill。
+            var characterGroup = subs.FirstOrDefault(s => IsCharacterGroupName(s.Name));
+            if (characterGroup is not null && characterGroup.Id > 0)
+            {
+                try
+                {
+                    var deeper = await _gameBanana.GetSubCategoriesAsync(characterGroup.Id)
+                        .ConfigureAwait(true);
+                    if (deeper.Count > subs.Count)
+                    {
+                        extraCategories.AddRange(subs.Where(s => s.Id != characterGroup.Id));
+                        leafId = characterGroup.Id;
+                        subs = deeper;
+                    }
+                }
+                catch (Exception e)
+                {
+                    _logger.Debug(e, "角色分组 {Name} 子分类加载失败", characterGroup.Name);
+                }
+            }
+
+            _pickerRootCategoryId = rootId;
+            _characterLeafCategoryId = leafId;
+            _logger.Information("GB角色分类 根={Root}({RootId}) 叶={LeafId} 条目={Count}",
+                candidate.DisplayName, rootId, leafId, subs.Count);
+
+            RunOnUi(() =>
+            {
+                _allSubCategories.Clear();
+                SubCategories.Clear();
+                // 首项「全部」= 角色列表所属分类整体（原神是 Characters，鸣潮是 Skins）
+                _allSubCategories.Add(new CategoryOptionVm("全部",
+                    new GbCategoryItem(leafId, candidate.DisplayName)));
+                foreach (var sub in subs)
+                {
+                    _allSubCategories.Add(new CategoryOptionVm(sub.Name, sub));
+                }
+
+                foreach (var extra in extraCategories)
+                {
+                    _allSubCategories.Add(new CategoryOptionVm(extra.Name, extra));
+                }
+
+                RebuildFilteredSubCategories();
+                RebuildPillItems();
+            });
+            return;
         }
     }
 
@@ -376,11 +562,50 @@ public partial class GameBananaStoreVM : ObservableRecipient
     public Microsoft.UI.Xaml.Visibility SubCategoriesVisibility =>
         HasSubCategories ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
 
-    partial void OnHasMoreItemsChanged(bool value) =>
+    partial void OnHasMoreItemsChanged(bool value)
+    {
         OnPropertyChanged(nameof(LoadMoreVisibility));
+        OnPropertyChanged(nameof(CanLoadMore));
+    }
+
+    partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(CanLoadMore));
 
     partial void OnHasSubCategoriesChanged(bool value) =>
         OnPropertyChanged(nameof(SubCategoriesVisibility));
+
+    /// <summary>当前生效的排序下标（结果态排序 tabs 高亮）。</summary>
+    [ObservableProperty] private int _activeSortIndex;
+
+    /// <summary>当前浏览的分区标识：week / 1 / 2 / 3，空串 = 角色分类或搜索。</summary>
+    [ObservableProperty] private string _activeSectionKey = string.Empty;
+
+    /// <summary>Timbre 式错误态：加载失败给可见提示和重试入口，而不是只改一行状态栏。</summary>
+    [ObservableProperty] private bool _hasError;
+
+    [ObservableProperty] private string _errorMessage = string.Empty;
+
+    public Microsoft.UI.Xaml.Visibility ErrorVisibility =>
+        HasError ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    partial void OnHasErrorChanged(bool value) => OnPropertyChanged(nameof(ErrorVisibility));
+
+    /// <summary>加载中禁用「加载更多」，避免点击被防抖静默忽略（Timbre 的 busy 态）。</summary>
+    public bool CanLoadMore => HasMoreItems && !IsLoading;
+
+    /// <summary>结果态排序 tabs 的高亮态。</summary>
+    public bool SortTab0Active => ActiveSortIndex == 0;
+    public bool SortTab1Active => ActiveSortIndex == 1;
+    public bool SortTab2Active => ActiveSortIndex == 2;
+    public bool SortTab3Active => ActiveSortIndex == 3;
+
+    partial void OnActiveSortIndexChanged(int value)
+    {
+        foreach (var name in new[] { nameof(SortTab0Active), nameof(SortTab1Active), nameof(SortTab2Active), nameof(SortTab3Active) })
+        {
+            OnPropertyChanged(name);
+        }
+    }
+
     [ObservableProperty] private CharacterOptionVm? _selectedCharacter;
     [ObservableProperty] private string _gameName = GameContext.Current.FallbackName;
 
@@ -388,7 +613,11 @@ public partial class GameBananaStoreVM : ObservableRecipient
     {
         LoadCharacters();
         WeeklyPopular.CollectionChanged += (_, _) => OnPropertyChanged(nameof(WeeklyVisibility));
-        BannerItems.CollectionChanged += (_, _) => OnPropertyChanged(nameof(BannerVisibility));
+        BannerItems.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(BannerVisibility));
+            StartBannerTimer();
+        };
         NewThisWeek.CollectionChanged += (_, _) => OnPropertyChanged(nameof(NewVisibility));
         MonthlyPopular.CollectionChanged += (_, _) => OnPropertyChanged(nameof(MonthlyVisibility));
         MostDownloaded.CollectionChanged += (_, _) => OnPropertyChanged(nameof(DownloadVisibility));
@@ -413,20 +642,25 @@ public partial class GameBananaStoreVM : ObservableRecipient
             return;
         }
 
-        if (SelectedStoreGame is not null && _loadedStoreKey == SelectedStoreGame.Key && Results.Count > 0)
+        if (SelectedStoreGame is not null && _loadedStoreKey == SelectedStoreGame.Key && _browseInitialized)
         {
-            // 内存里还有上次的列表：直接后台刷新，UI 不动
-            var generation = ++_loadGeneration;
-            _ = RefreshFirstPageAsync(generation);
-            _ = LoadStoreSectionsAsync(generation);
+            // 页面重入（VM 单例、Page transient）：保持当前分类和列表不动。
+            // 判断条件不能是 Results.Count > 0 —— Reload 会先清屏，此时重入会从
+            // 头跑 LoadStoreGameAsync（会话恢复 / 自动定位安装角色），把用户刚
+            // 选的角色覆盖掉，列表就变成 Skins 全量那一批。只看是否已初始化过。
+            _ = LoadStoreSectionsAsync(_loadGeneration);
             return;
         }
 
         var sessionKey = LoadSessionSnapshot()?.StoreGameKey;
-        var targetKey = sessionKey is not null && GameIds.ContainsKey(sessionKey)
-            ? sessionKey
-            : GameIds.ContainsKey(GameContext.Current.Id)
-                ? GameContext.Current.Id
+        // 二开：默认跟随主程序当前管理的游戏。GameContext 启动时定一次、
+        // 会话内不变（切游戏要重启），所以每次进商店都对齐它；
+        // 以前会话快照优先，重启换游戏后商店还停在上次的游戏上。
+        // 当前游戏不受商店支持时才回退会话快照 / 第一个支持的游戏。
+        var targetKey = GameIds.ContainsKey(GameContext.Current.Id)
+            ? GameContext.Current.Id
+            : sessionKey is not null && GameIds.ContainsKey(sessionKey)
+                ? sessionKey
                 : GameIds.Keys.First();
         var target = ResolveStoreGame(targetKey);
 
@@ -447,8 +681,11 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
     partial void OnSelectedStoreGameChanged(StoreGameOption? value)
     {
-        // null 只出现在初始反序列化路径；已加载同一游戏时不重复加载
-        if (value is null || (value.Key == _loadedStoreKey && Results.Count > 0))
+        // null 只出现在初始反序列化路径；已加载同一游戏时不重复加载。
+        // 判断不能用 Results.Count：Reload 会先清屏，那一刻若 XAML 回写
+        // SelectedStoreGame 就会再跑一遍 LoadStoreGameAsync，重新恢复会话 /
+        // 自动定位安装角色，把用户刚点的分类冲掉（分类功能「完全失效」）。
+        if (value is null || (value.Key == _loadedStoreKey && _browseInitialized))
         {
             return;
         }
@@ -469,6 +706,9 @@ public partial class GameBananaStoreVM : ObservableRecipient
         {
             _logger.Information("GB商店 开始加载 {K}（分区 {Id}）", storeGame.Key, storeGame.BananaGameId);
             ResetBrowse();
+            // 加载流程一旦启动就标记已初始化：后面页面重入 / XAML 回写都不再
+            // 重跑初始化，避免打断在途的分类请求。
+            _browseInitialized = true;
             GameName = storeGame.DisplayName;
             LoadCharacters();
 
@@ -479,7 +719,8 @@ public partial class GameBananaStoreVM : ObservableRecipient
         var session = LoadSessionSnapshot();
         if (session is not null && session.StoreGameKey == storeGame.Key && RestoreFromSession(session))
         {
-            _ = RefreshFirstPageAsync(_loadGeneration);
+            // 只恢复了浏览条件，列表一律联网重拉 —— 不再秒显可能已经串了角色的缓存
+            Reload(forceRefresh: true);
             _ = LoadStoreSectionsAsync(_loadGeneration);
             return;
         }
@@ -503,13 +744,16 @@ public partial class GameBananaStoreVM : ObservableRecipient
             }
         }
 
-        await SearchAsync().ConfigureAwait(true);
-            _ = LoadStoreSectionsAsync(_loadGeneration);
+        // 默认浏览：走统一加载管线（先清屏 → generation++ → 后台请求），
+        // 不再 await 一个 AsyncRelayCommand 的私有方法，避免并发被吞。
+        Reload();
+        _ = LoadStoreSectionsAsync(_loadGeneration);
         }
         catch (Exception e)
         {
             _logger.Error(e, "GB商店 加载 {K} 失败", storeGame.Key);
             StatusText = "商店加载失败：" + e.Message;
+            _browseInitialized = false; // 允许下次重入时重试
         }
     }
 
@@ -578,7 +822,10 @@ public partial class GameBananaStoreVM : ObservableRecipient
             await Task.CompletedTask.ConfigureAwait(true);
         }
 
-        /// <summary>顶部大 banner：拉月榜前 5 条（快照秒开），FlipView 手动左右切。</summary>
+        /// <summary>
+        ///     二开：顶部大 banner —— 用「本周最受欢迎」的前 3 条（与周榜同一数据源、
+        ///     同一份 30 分钟快照），并起 5 秒自动轮换计时器；FlipView 仍可手动左右切。
+        /// </summary>
         private async Task LoadBannerAsync(int generation)
         {
             if (SelectedStoreGame is null)
@@ -588,8 +835,8 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
             try
             {
-                var result = await _gameBanana
-                    .SearchModsAsync(SelectedStoreGame.BananaGameId, null, 1, 5, "Generic_MostLiked", null)
+                var records = await _gameBanana
+                    .GetWeeklyPopularAsync(SelectedStoreGame.BananaGameId)
                     .ConfigureAwait(true);
 
                 if (generation != _loadGeneration)
@@ -598,18 +845,37 @@ public partial class GameBananaStoreVM : ObservableRecipient
                 }
 
                 BannerItems.Clear();
-                if (result?.Records is not null)
+                foreach (var record in records.Take(3))
                 {
-                    foreach (var record in result.Records)
-                    {
-                        BannerItems.Add(new StoreModCardVm(record));
-                    }
+                    BannerItems.Add(new StoreModCardVm(record));
                 }
             }
             catch (Exception e)
             {
                 _logger.Debug(e, "GameBanana banner 加载失败");
             }
+        }
+
+        /// <summary>banner 自动轮换：数据就绪后起 5 秒计时器，循环切 BannerIndex。</summary>
+        private void StartBannerTimer()
+        {
+            if (_bannerTimer is not null)
+            {
+                return;
+            }
+
+            _bannerTimer = App.MainWindow.DispatcherQueue.CreateTimer();
+            _bannerTimer.Interval = TimeSpan.FromSeconds(5);
+            _bannerTimer.Tick += (_, _) =>
+            {
+                if (BannerItems.Count == 0)
+                {
+                    return;
+                }
+
+                BannerIndex = (BannerIndex + 1) % BannerItems.Count;
+            };
+            _bannerTimer.Start();
         }
 
         /// <summary>按 GameBanana 排序值拉一页前 12 条，装进指定分区（带 30 分钟快照）。</summary>
@@ -622,28 +888,31 @@ public partial class GameBananaStoreVM : ObservableRecipient
                 return;
             }
 
-            setBusy();
+            RunOnUi(setBusy);
             try
             {
                 var result = await _gameBanana
                     .SearchModsAsync(SelectedStoreGame.BananaGameId, null, 1, 12, sort, null)
                     .ConfigureAwait(true);
 
-                if (generation != _loadGeneration)
+                await RunOnUiAsync(() =>
                 {
-                    return;
-                }
-
-                target.Clear();
-                if (result?.Records is not null)
-                {
-                    foreach (var record in result.Records)
+                    if (generation != _loadGeneration)
                     {
-                        target.Add(new StoreModCardVm(record));
+                        return;
                     }
-                }
 
-                setTotal(result?.Metadata?.RecordCount ?? 0);
+                    target.Clear();
+                    if (result?.Records is not null)
+                    {
+                        foreach (var record in result.Records)
+                        {
+                            target.Add(new StoreModCardVm(record));
+                        }
+                    }
+
+                    setTotal(result?.Metadata?.RecordCount ?? 0);
+                }).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -651,68 +920,179 @@ public partial class GameBananaStoreVM : ObservableRecipient
             }
             finally
             {
-                clearBusy(false);
+                RunOnUi(() => clearBusy(false));
             }
         }
 
         /// <summary>
-        ///     「查看全部」：清掉分类和关键词，把主列表切到该分区的排序上重新搜。
-        ///     sortIndex 对应 Sorts 数组下标：1=最近更新（本周新增）2=下载最多 3=最多点赞（本月最受欢迎）。
+        ///     分区「查看全部」统一入口（Timbre 式 route 切换）：每次都把浏览条件整体换成
+        ///     新状态、清空旧列表、递增 generation 再重新加载 —— 从周榜返回后点
+        ///     「本周新增」必然重新请求，不会停在上一份数据上。
+        ///
+        ///     刻意用同步 RelayCommand（不是 async Task 的 AsyncRelayCommand）：
+        ///     后者默认禁止并发执行，上一次加载还在途时 Execute 会被 CanExecute
+        ///     静默忽略（按钮还会被禁用），表现就是「点了没反应 / 好像是缓存」。
+        ///     这里同步把状态换好、内部 fire-and-forget 加载，命令立即返回，
+        ///     并发安全由 generation 代号保证（最新一次胜出）。
         /// </summary>
         [RelayCommand]
-        private async Task ViewAllSectionAsync(string sortIndex)
+        private void ViewAllSection(string key)
         {
-        if (!int.TryParse(sortIndex, out var index) || index < 0 || index >= Sorts.Length)
-        {
-            return;
+            SearchText = string.Empty;
+            SelectedRootCategory = null;
+            SelectedSubCategory = null;
+            // 不再清空 SelectedCharacter：详情页自带安装目标选择器，
+            // 「查看 Mod」和「装到哪个角色」是两件事（Timbre 的 look / add 分离）。
+            SelectedSortIndex = 0;
+
+            switch (key)
+            {
+                case "week":
+                    _sectionTitleOverride = "本周最受欢迎";
+                    _sectionViewMode = "week";
+                    break;
+                case "1":
+                    _sectionTitleOverride = "本周新增";
+                    _sectionViewMode = null;
+                    SelectedSortIndex = 1;
+                    break;
+                case "2":
+                    _sectionTitleOverride = "下载最多";
+                    _sectionViewMode = null;
+                    SelectedSortIndex = 2;
+                    break;
+                case "3":
+                    _sectionTitleOverride = "本月最受欢迎";
+                    _sectionViewMode = null;
+                    SelectedSortIndex = 3;
+                    break;
+                default:
+                    return;
+            }
+
+            ActiveSectionKey = key;
+            ActiveSortIndex = SelectedSortIndex;
+            _activeQuery = null;
+            _activeCategoryId = null; // 榜单/分区是跨角色的，不带分类过滤
+            _activeSort = key == "week" || SelectedSortIndex == 0
+                ? null
+                : Sorts[SelectedSortIndex];
+            SetBrowsingHome(false);
+            OnPropertyChanged(nameof(FilterTitleText));
+            Reload(forceRefresh: true);
         }
 
-        SearchText = string.Empty;
-        SelectedRootCategory = null;
-        SelectedSubCategory = null;
-        SelectedCharacter = null;
-        SelectedSortIndex = index;
-        _page = 1;
-        _hasMore = true;
-        Results.Clear();
-        var generation = ++_loadGeneration;
-        await LoadPageAsync(generation).ConfigureAwait(true);
+        /// <summary>结果态排序 tabs：保留当前标题，只换排序并重新加载。</summary>
+        public void ChangeSort(int index)
+        {
+            if (index < 0 || index >= Sorts.Length)
+            {
+                return;
+            }
+
+            _sectionViewMode = null;
+            ActiveSectionKey = string.Empty;
+            SelectedSortIndex = index;
+            ActiveSortIndex = index;
+            // 只换排序；关键词和角色分类都保留
+            _activeSort = index > 0 ? Sorts[index] : null;
+            // 标题跟着排序变，别还挂着上一个分区的名字
+            _sectionTitleOverride = index switch
+            {
+                0 => "最新发布",
+                1 => "最近更新",
+                2 => "下载最多",
+                3 => "最多点赞",
+                _ => null
+            };
+            OnPropertyChanged(nameof(FilterTitleText));
+            SetBrowsingHome(false);
+            Reload(forceRefresh: true);
         }
+
+        /// <summary>
+        ///     重新加载当前浏览状态：先清屏再发请求（Timbre 切路由时先清空 results），
+        ///     用户能明确看到「正在换一批」，不会新旧数据混在一起或停在旧列表。
+        /// </summary>
+        private void Reload(bool forceRefresh = false)
+        {
+            // 从 UI 线程启动加载：ConfigureAwait(true) 才有机会捕获 UI 上下文，
+            // 清屏也必须在 UI 线程，否则当前 GridView 不会重画。
+            RunOnUi(() =>
+            {
+                _page = 1;
+                _hasMore = true;
+                // 点角色/分区的瞬间就换掉整个集合实例 → 立刻重绑、旧卡片马上消失
+                Results = new();
+                HasMoreItems = false;
+                HasError = false;
+
+                var (gameId, query, sort, categoryId) = BuildRequest();
+                _activeViewKey = MakeViewKey(gameId, query, sort, categoryId, _sectionViewMode);
+                StatusText = "加载中…";
+
+                var generation = ++_loadGeneration;
+                // replace=true：请求回来时再清一次屏，保证这批结果就是整个列表，
+                // 中间任何后台刷新塞进来的旧分类卡片都会被冲掉。
+                _ = LoadPageAsync(generation, forceRefresh, _activeViewKey, replace: true);
+            });
+        }
+
+        /// <summary>工具栏「刷新」/ 错误态「重试」：强制绕过周榜缓存再拉一次。</summary>
+        [RelayCommand]
+        private void Refresh() => Reload(forceRefresh: true);
 
     /// <summary>切换商店游戏 / 重新初始化时清干净所有浏览状态。</summary>
     private void ResetBrowse()
     {
-        _page = 1;
-        _hasMore = true;
-        _lastQuery = null;
-        _lastSort = null;
-        _loadGeneration++;
-        _pickerRootCategoryId = null;
-        Results.Clear();
-        WeeklyPopular.Clear();
-        BannerItems.Clear();
-        NewThisWeek.Clear();
-        MonthlyPopular.Clear();
-        MostDownloaded.Clear();
-        _newTotal = 0;
-        _monthlyTotal = 0;
-        _downloadTotal = 0;
-        OnPropertyChanged(nameof(NewTotalText));
-        OnPropertyChanged(nameof(MonthlyTotalText));
-        OnPropertyChanged(nameof(DownloadTotalText));
-        PillItems.Clear();
-        RootCategories.Clear();
-        SubCategories.Clear();
-        FilteredSubCategories.Clear();
-        _allSubCategories.Clear();
-        SearchText = string.Empty;
-        SelectedSortIndex = 0;
-        SelectedRootCategory = null;
-        SelectedSubCategory = null;
-        SelectedCharacter = null;
-        HasSubCategories = false;
-        SubCategoryFilter = string.Empty;
-        StatusText = string.Empty;
+        // 绑定的集合 / 属性都必须在 UI 线程改（切游戏时也会走到这里）
+        RunOnUi(() =>
+        {
+            _page = 1;
+            _hasMore = true;
+            _lastQuery = null;
+            _lastSort = null;
+            _loadGeneration++;
+            _pickerRootCategoryId = null;
+            _characterLeafCategoryId = null;
+            Results = new();
+            WeeklyPopular.Clear();
+            BannerItems.Clear();
+            NewThisWeek.Clear();
+            MonthlyPopular.Clear();
+            MostDownloaded.Clear();
+            _newTotal = 0;
+            _monthlyTotal = 0;
+            _downloadTotal = 0;
+            OnPropertyChanged(nameof(NewTotalText));
+            OnPropertyChanged(nameof(MonthlyTotalText));
+            OnPropertyChanged(nameof(DownloadTotalText));
+            PillItems.Clear();
+            RootCategories.Clear();
+            SubCategories.Clear();
+            FilteredSubCategories.Clear();
+            _allSubCategories.Clear();
+            SearchText = string.Empty;
+            SelectedSortIndex = 0;
+            ActiveSortIndex = 0;
+            ActiveSectionKey = string.Empty;
+            _activeViewKey = string.Empty;
+            _activeQuery = null;
+            _activeSort = null;
+            _activeCategoryId = null;
+            _browseInitialized = false;
+            HasError = false;
+            _sectionTitleOverride = null;
+            _sectionViewMode = null;
+            SelectedRootCategory = null;
+            SelectedSubCategory = null;
+            SelectedCharacter = null;
+            HasSubCategories = false;
+            SubCategoryFilter = string.Empty;
+            StatusText = string.Empty;
+            // 切游戏后回到首页分区态，别把上一次的结果态留着
+            SetBrowsingHome(true);
+        });
     }
 
     /// <summary>
@@ -729,9 +1109,10 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
         var allModsItem = new CategoryOptionVm("全部 Mod", null, isSelected: selectedId is null);
         PillItems.Add(allModsItem);
-        foreach (var sub in _allSubCategories)
+        // 二开：_allSubCategories[0] 是面板用的「全部」（Skins/Characters 整体），
+        // pill 行不再重复放第二个「全部」—— 全量浏览由「全部 Mod」承担。
+        foreach (var sub in _allSubCategories.Skip(1))
         {
-            // 跳过面板首项「全部」(Skins 整体)，pill 行用「全部 Mod」兜底全量
             PillItems.Add(sub);
         }
 
@@ -740,6 +1121,33 @@ public partial class GameBananaStoreVM : ObservableRecipient
         {
             PillItems.Add(root);
         }
+    }
+
+    /// <summary>
+    ///     按 GB 分类名（英文）找回本地角色：先比对显示名，再走 identifier（含 Keys 别名）。
+    /// </summary>
+    private CharacterOptionVm? MatchCharacter(string gbName)
+    {
+        var byName = Characters.FirstOrDefault(
+            c => c.DisplayName.Equals(gbName, StringComparison.OrdinalIgnoreCase));
+        if (byName is not null)
+        {
+            return byName;
+        }
+
+        try
+        {
+            if (_gameService.GetCharacterByIdentifier(gbName, includeDisabledCharacters: true) is { } character)
+            {
+                return Characters.FirstOrDefault(c => ReferenceEquals(c.Moddable, character));
+            }
+        }
+        catch (Exception e)
+        {
+            _logger.Debug(e, "按分类名找回本地角色失败：{Name}", gbName);
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -787,7 +1195,39 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
         SelectedRootCategory = rootSelection;
         SelectedSubCategory = subSelection;
-        SearchCommand.Execute(null);
+
+        // 关键：把这次点击的分类 id 直接固化下来（独立插件版就是直接按 cat_id 查）。
+        // 后面分类重载 / 会话恢复 / 自动定位安装角色把 SelectedSubCategory 改掉，
+        // 也不会影响正在进行的这次请求。
+        // null = 全部 Mod（全游戏）；角色 = GB 子分类 id；「全部」= Skins 根分类 id。
+        _activeQuery = null;
+        _activeSort = null;
+        _activeCategoryId = item.Id;
+
+        // 分区「查看全部」留下的排序下标 / 周榜模式必须一并清掉：否则点角色后
+        // 仍按上一分区的排序或周榜数据加载，看起来就是「头像点了没反应、
+        // 还是本周最受欢迎那批 mod」。
+        SelectedSortIndex = 0;
+        _sectionTitleOverride = null;
+        _sectionViewMode = null;
+        ActiveSectionKey = string.Empty;
+        ActiveSortIndex = 0;
+        OnPropertyChanged(nameof(FilterTitleText));
+
+        // 同时把角色胶囊同步到 SelectedCharacter（GB 分类名是英文、本地显示名
+        // 是中文，走 identifier 匹配）；匹配不上就保留原值 / 兜底第一个角色，
+        // 保证详情页始终有默认安装目标、点卡片不会再被拦截。
+        if (subSelection is not null)
+        {
+            SelectedCharacter = MatchCharacter(subSelection.DisplayName) ?? SelectedCharacter;
+        }
+
+        SelectedCharacter ??= Characters.FirstOrDefault();
+        SetBrowsingHome(item.Id is null);
+
+        // 不走 SearchCommand：AsyncRelayCommand 默认禁止并发，上一次加载在途时
+        // Execute 会被静默忽略。统一走 Reload（清空 → generation++ → 重新请求）。
+        Reload(forceRefresh: true);
     }
 
     /// <summary>一级分类：「全部 Mod」+ 根分类（皮肤 / Other / UI）。选中「皮肤」时二级出角色列表。</summary>
@@ -860,24 +1300,28 @@ public partial class GameBananaStoreVM : ObservableRecipient
             return (0, null, null, null);
         }
 
-        var query = string.IsNullOrWhiteSpace(SearchText) ? null : SearchText.Trim();
-        var sort = SelectedSortIndex > 0 ? Sorts[SelectedSortIndex] : null;
-        // 分类优先：二级（角色）> 一级（皮肤等）；有关键词时才忽略分类走全局搜索
-        var categoryId = query is null
-            ? (SelectedSubCategory?.Id ?? SelectedRootCategory?.Id)
-            : null;
-
-        return (SelectedStoreGame.BananaGameId, query, sort, categoryId);
+        // 只读显式固化的浏览条件，不再读 XAML 选中态 —— 那些字段会被分类加载、
+        // 会话恢复、自动定位安装角色等后台流程改写，正是「点 Verina 却查出
+        // Skins 全量 2932 条」的根因。
+        return (SelectedStoreGame.BananaGameId, _activeQuery, _activeSort, _activeCategoryId);
     }
 
     [RelayCommand]
-    private async Task SearchAsync()
+    private void Search()
     {
-        _page = 1;
-        _hasMore = true;
-        Results.Clear();
-        var generation = ++_loadGeneration;
-        await LoadPageAsync(generation).ConfigureAwait(true);
+        // 搜索也是一次全新的浏览状态：清掉分区标题 / 周榜模式，切结果态再加载。
+        _sectionTitleOverride = null;
+        _sectionViewMode = null;
+        ActiveSectionKey = string.Empty;
+        ActiveSortIndex = SelectedSortIndex;
+        _activeQuery = string.IsNullOrWhiteSpace(SearchText) ? null : SearchText.Trim();
+        _activeSort = SelectedSortIndex > 0 && SelectedSortIndex < Sorts.Length
+            ? Sorts[SelectedSortIndex]
+            : null;
+        _activeCategoryId = null; // 搜索是全局的，忽略当前角色分类
+        SetBrowsingHome(false);
+        OnPropertyChanged(nameof(FilterTitleText));
+        Reload(forceRefresh: true);
     }
 
     [RelayCommand]
@@ -889,10 +1333,11 @@ public partial class GameBananaStoreVM : ObservableRecipient
         }
 
         _page++;
-        await LoadPageAsync(_loadGeneration).ConfigureAwait(true);
+        await LoadPageAsync(_loadGeneration, viewKey: _activeViewKey, replace: false).ConfigureAwait(true);
     }
 
-    private async Task LoadPageAsync(int generation)
+    private async Task LoadPageAsync(int generation, bool forceRefresh = false,
+        string? viewKey = null, bool replace = false)
     {
         var (gameId, query, sort, categoryId) = BuildRequest();
         if (gameId == 0)
@@ -901,79 +1346,197 @@ public partial class GameBananaStoreVM : ObservableRecipient
             return;
         }
 
+        viewKey ??= MakeViewKey(gameId, query, sort, categoryId, _sectionViewMode);
         IsLoading = true;
+        HasError = false;
         StatusText = "加载中…";
+        // 诊断日志：分类筛选是否正常，看这一行 cat= 即可（角色应为 GB 子分类 id）
+        _logger.Information(
+            "GB浏览 请求 game={Game} q={Query} sort={Sort} cat={Cat} page={Page} gen={Gen} key={Key}",
+            gameId, query, sort, categoryId, _page, generation, viewKey);
+
+        // 二开：周榜模式 —— 「本周最受欢迎 → 查看全部」，数据来自 hero_week
+        // 动态（没有排序端点）。查看全部要拉完整榜单（60 条 / 最多 6 页动态），
+        // 并支持强制刷新绕过 30 分钟缓存，避免「点了还是那几条」。
+        if (_sectionViewMode == "week")
+        {
+            try
+            {
+                var weekly = await _gameBanana
+                    .GetWeeklyPopularAsync(gameId, 60, 6, forceRefresh: forceRefresh)
+                    .ConfigureAwait(true);
+                // 绑定集合 / 可观察属性的写入必须在 UI 线程，否则 GridView 不刷新
+                await RunOnUiAsync(() =>
+                {
+                    if (generation != _loadGeneration || viewKey != _activeViewKey)
+                    {
+                        return;
+                    }
+
+                    var next = new ObservableCollection<StoreModCardVm>(
+                        weekly.Where(r => r.ModelName == "Mod" && r.Id > 0)
+                            .Select(r => new StoreModCardVm(r)));
+                    Results = next; // 整体替换 → 立即重绑，无需切页面
+
+                    _hasMore = false;
+                    HasMoreItems = false;
+                    StatusText = next.Count == 0 ? "本周没有热门 Mod" : $"共 {next.Count} 个本周热门";
+                }).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                _logger.Warning(e, "加载完整周榜失败");
+                RunOnUi(() =>
+                {
+                    if (generation != _loadGeneration || viewKey != _activeViewKey)
+                    {
+                        return;
+                    }
+
+                    _hasMore = false;
+                    SetLoadError("周榜加载失败，稍后再试");
+                });
+            }
+            finally
+            {
+                // 只有当前这一代请求能收尾：旧请求不能把新请求的加载态提前关掉
+                RunOnUi(() =>
+                {
+                    if (generation == _loadGeneration)
+                    {
+                        IsLoading = false;
+                    }
+                });
+            }
+
+            return;
+        }
+
         _lastQuery = query;
         _lastSort = sort;
 
         try
         {
             var result = await _gameBanana
-                .SearchModsAsync(gameId, query, _page, PerPage, sort, categoryId)
+                .SearchModsAsync(gameId, query, _page, PerPage, sort, categoryId,
+                    bypassCache: forceRefresh)
                 .ConfigureAwait(true);
 
-            // 搜索条件又变了 → 这页是过期结果，丢弃
-            if (generation != _loadGeneration)
+            // 结果应用整块切到 UI 线程：Results 是 GridView 的 ItemsSource，
+            // 在线程池线程 Clear/Add 不会让当前页面重画（日志里数据是对的，
+            // 界面却停在上一批卡片，切页面重建控件才显示正确内容）。
+            await RunOnUiAsync(() =>
             {
-                return;
-            }
+                // 搜索条件又变了 → 这页过期，整批丢弃（Timbre 的 token 竞态保护）
+                if (generation != _loadGeneration || viewKey != _activeViewKey)
+                {
+                    _logger.Information(
+                        "GB浏览 丢弃过期结果 gen={Gen} key={Key} 当前gen={Cur} 当前key={CurKey}",
+                        generation, viewKey, _loadGeneration, _activeViewKey);
+                    return;
+                }
 
-            if (result is null)
-            {
-                StatusText = "GameBanana 没有返回数据";
-                _hasMore = false;
-                return;
-            }
+                if (result is null)
+                {
+                    SetLoadError("GameBanana 没有返回数据");
+                    _hasMore = false;
+                    return;
+                }
 
-            foreach (var record in result.Records.Where(r => r.ModelName == "Mod" && r.Id > 0))
-            {
-                Results.Add(new StoreModCardVm(record));
-            }
+                // 第一页（切分类 / 排序 / 搜索 / 刷新）：整体替换集合实例，
+                // 触发 PropertyChanged("Results") 让 GridView 立即重绑 —— 等同
+                // 「切页面回来」的效果，但直接发生在点击链路里。
+                // 只有「加载更多」才在当前集合上追加。
+                var cards = result.Records
+                    .Where(r => r.ModelName == "Mod" && r.Id > 0)
+                    .Select(r => new StoreModCardVm(r))
+                    .ToList();
 
-            // Mod/Index 不给总页数，但给总记录数；搜索接口反过来。两种都兜住。
-            var recordCount = result.Metadata?.RecordCount ?? 0;
-            var totalPages = result.Metadata?.TotalPages ?? 0;
-            if (totalPages > 0)
-            {
-                _hasMore = _page < totalPages;
-            }
-            else if (recordCount > 0)
-            {
-                _hasMore = Results.Count < recordCount;
-            }
-            else
-            {
-                _hasMore = result.Records.Count >= PerPage;
-            }
+                if (replace)
+                {
+                    Results = new ObservableCollection<StoreModCardVm>(cards);
+                }
+                else
+                {
+                    foreach (var card in cards)
+                    {
+                        Results.Add(card);
+                    }
+                }
 
-            HasMoreItems = _hasMore;
-            StatusText = Results.Count == 0
-                ? "没有找到相关 Mod"
-                : recordCount > 0
-                    ? $"共 {recordCount} 个，已加载 {Results.Count} 个"
-                    : $"共 {Results.Count} 个";
+                // Mod/Index 不给总页数，但给总记录数；搜索接口反过来。两种都兜住。
+                var recordCount = result.Metadata?.RecordCount ?? 0;
+                var totalPages = result.Metadata?.TotalPages ?? 0;
+                if (totalPages > 0)
+                {
+                    _hasMore = _page < totalPages;
+                }
+                else if (recordCount > 0)
+                {
+                    _hasMore = Results.Count < recordCount;
+                }
+                else
+                {
+                    _hasMore = result.Records.Count >= PerPage;
+                }
 
-            SaveSessionSnapshot(query, sort, categoryId);
+                HasMoreItems = _hasMore;
+                StatusText = Results.Count == 0
+                    ? "没有找到相关 Mod"
+                    : recordCount > 0
+                        ? $"共 {recordCount} 个，已加载 {Results.Count} 个"
+                        : $"共 {Results.Count} 个";
+
+                _logger.Information("GB浏览 写入 cat={Cat} gen={Gen} 共 {Count} 首条={First} 线程UI={OnUi}",
+                    categoryId, generation, Results.Count,
+                    result.Records.FirstOrDefault(r => r.ModelName == "Mod")?.Name ?? "-",
+                    _uiDispatcher?.HasThreadAccess ?? true);
+
+                SaveSessionSnapshot(query, sort, categoryId);
+            }).ConfigureAwait(false);
         }
         catch (Exception e)
         {
             _logger.Warning(e, "GameBanana 搜索失败");
-
-            // 区分网络不通和其它错误，给用户能落地的指引而不是干转
-            StatusText = e switch
+            RunOnUi(() =>
             {
-                TaskCanceledException or TimeoutRejectedException =>
-                    "GameBanana 连接超时——加速器没开或节点失效？右上角代理设置里可测试连接",
-                HttpRequestException =>
-                    "GameBanana 连接失败——检查加速器/代理设置（右上角代理图标 → 测试连接）",
-                _ => $"加载失败：{e.Message}"
-            };
-            _hasMore = false;
+                if (generation != _loadGeneration || viewKey != _activeViewKey)
+                {
+                    return;
+                }
+
+                // 区分网络不通和其它错误，给用户能落地的指引而不是干转
+                StatusText = e switch
+                {
+                    TaskCanceledException or TimeoutRejectedException =>
+                        "GameBanana 连接超时——加速器没开或节点失效？右上角代理设置里可测试连接",
+                    HttpRequestException =>
+                        "GameBanana 连接失败——检查加速器/代理设置（右上角代理图标 → 测试连接）",
+                    _ => $"加载失败：{e.Message}"
+                };
+                ErrorMessage = "加载失败，点「重试」再试一次；仍不行就检查右上角代理设置";
+                HasError = true;
+                _hasMore = false;
+            });
         }
         finally
         {
-            IsLoading = false;
+            RunOnUi(() =>
+            {
+                if (generation == _loadGeneration)
+                {
+                    IsLoading = false;
+                }
+            });
         }
+    }
+
+    /// <summary>Timbre 式错误态：状态栏简讯 + 可见的重试提示。</summary>
+    private void SetLoadError(string status)
+    {
+        StatusText = status;
+        ErrorMessage = status + "，点「重试」重新加载";
+        HasError = true;
     }
 
     /// <summary>
@@ -988,39 +1551,35 @@ public partial class GameBananaStoreVM : ObservableRecipient
             return;
         }
 
+        var viewKey = MakeViewKey(gameId, query, sort, categoryId, _sectionViewMode);
         try
         {
             var fresh = await _gameBanana
-                .SearchModsAsync(gameId, query, 1, PerPage, sort, categoryId)
+                .SearchModsAsync(gameId, query, 1, PerPage, sort, categoryId, bypassCache: true)
                 .ConfigureAwait(true);
 
-            if (generation != _loadGeneration || fresh is null)
+            await RunOnUiAsync(() =>
             {
-                return;
-            }
-
-            var records = fresh.Records.Where(r => r.ModelName == "Mod" && r.Id > 0).ToList();
-            var replaceCount = Math.Min(Results.Count, PerPage);
-            for (var i = 0; i < replaceCount; i++)
-            {
-                if (i < records.Count)
+                // 浏览条件在请求期间变过（用户切了角色 / 排序）→ 整批丢弃
+                if (generation != _loadGeneration || viewKey != _activeViewKey || fresh is null)
                 {
-                    Results[i] = new StoreModCardVm(records[i]);
+                    return;
                 }
-            }
 
-            for (var i = replaceCount; i < records.Count; i++)
-            {
-                Results.Add(new StoreModCardVm(records[i]));
-            }
+                // 整批替换（连集合实例一起换），保证 GridView 立即重绑
+                var next = new ObservableCollection<StoreModCardVm>(
+                    fresh.Records.Where(r => r.ModelName == "Mod" && r.Id > 0)
+                        .Select(r => new StoreModCardVm(r)));
+                Results = next;
 
-            StatusText = $"已更新到最新（共 {Results.Count} 个）";
-            SaveSessionSnapshot(query, sort, categoryId);
+                StatusText = $"已更新到最新（共 {next.Count} 个）";
+                SaveSessionSnapshot(query, sort, categoryId);
+            }).ConfigureAwait(false);
         }
         catch (Exception e)
         {
             _logger.Warning(e, "GameBanana 后台刷新失败（保留缓存显示）");
-            StatusText = "网络不稳，正在显示上次缓存；点「搜索」可重试";
+            RunOnUi(() => StatusText = "网络不稳，正在显示上次缓存；点「搜索」可重试");
         }
     }
 
@@ -1083,6 +1642,30 @@ public partial class GameBananaStoreVM : ObservableRecipient
 
         SearchText = session.Query ?? string.Empty;
         SelectedSortIndex = session.SortIndex;
+        ActiveSortIndex = session.SortIndex;
+        ActiveSectionKey = string.Empty;
+        _sectionViewMode = null;
+        _sectionTitleOverride = session.SortIndex switch
+        {
+            1 => "本周新增",
+            2 => "下载最多",
+            3 => "本月最受欢迎",
+            _ => null
+        };
+        // 上次停在结果态（有排序 / 分类 / 关键词）就直接回结果态，
+        // 否则秒显出来的缓存列表会藏在首页分区后面看不见。
+        var backToResults = session.SortIndex > 0 || session.RootCategoryId is not null
+            || session.SubCategoryId is not null || !string.IsNullOrEmpty(session.Query);
+        SetBrowsingHome(!backToResults);
+        OnPropertyChanged(nameof(FilterTitleText));
+
+        // 会话恢复必须同步补齐显式浏览条件，否则 BuildRequest 会按默认的
+        // 全游戏条件去读缓存，秒显出来的就是「全部 Mod」那一批旧数据。
+        _activeQuery = string.IsNullOrWhiteSpace(session.Query) ? null : session.Query;
+        _activeSort = session.SortIndex > 0 && session.SortIndex < Sorts.Length
+            ? Sorts[session.SortIndex]
+            : null;
+        _activeCategoryId = session.SubCategoryId ?? session.RootCategoryId;
 
         // 静默恢复分类选中：不能走 SelectPillItem，那会触发网络搜索
         var restoredAny = false;
@@ -1134,47 +1717,20 @@ public partial class GameBananaStoreVM : ObservableRecipient
             return false;
         }
 
+        // 二开修复：不再把磁盘缓存逐页塞进 Results 做「秒显」。
+        // 会话快照里的分类 id 可能是旧版本写错的（用户就遇到过「打开后卡片
+        // 全是其它角色」），缓存页数和当前分类对不上时还会残留旧卡片。
+        // 现在只恢复浏览条件和视图状态，列表一律走 Reload 重新联网拉取；
+        // 网络失败时 Core 层仍按当前分类回退自己的快照，不会白屏。
+        RunOnUi(() =>
+        {
+            Results = new();
+            HasMoreItems = false;
+            StatusText = "正在加载上次的浏览结果…";
+        });
+        _activeViewKey = MakeViewKey(gameId, query, sort, categoryId, _sectionViewMode);
         _page = 1;
         _hasMore = true;
-        for (var page = 1; page <= session.LoadedPages; page++)
-        {
-            var cached = _gameBanana.TryGetCachedSearch(gameId, query, page, PerPage, sort, categoryId);
-            if (cached is null)
-            {
-                break;
-            }
-
-            foreach (var record in cached.Records.Where(r => r.ModelName == "Mod" && r.Id > 0))
-            {
-                Results.Add(new StoreModCardVm(record));
-            }
-
-            _page = page;
-
-            // 用最后一页的元数据推有没有更多（口径与 LoadPageAsync 一致）
-            var totalPages = cached.Metadata?.TotalPages ?? 0;
-            var recordCount = cached.Metadata?.RecordCount ?? 0;
-            if (totalPages > 0)
-            {
-                _hasMore = page < totalPages;
-            }
-            else if (recordCount > 0)
-            {
-                _hasMore = Results.Count < recordCount;
-            }
-            else
-            {
-                _hasMore = cached.Records.Count >= PerPage;
-            }
-        }
-
-        if (Results.Count == 0)
-        {
-            return false;
-        }
-
-        HasMoreItems = _hasMore;
-        StatusText = $"已显示上次缓存（{Results.Count} 个），正在后台更新…";
         return true;
     }
 
@@ -1283,6 +1839,68 @@ public partial class GameBananaStoreVM : ObservableRecipient
     /// </summary>
     public event Action<string>? RequestUserAlert;
 
+    /// <summary>
+    ///     二开：请求打开 Mod 详情页（页面内嵌 overlay，不再弹独立窗口 —— 参考 Timbre
+    ///     的页面内导航）。页面订阅后创建 GbModDetailView 覆盖商店列表。
+    /// </summary>
+    public event Action<Uri, IModdableObject?>? DetailRequested;
+
+    /// <summary>
+    ///     二开：首页分区态 / 筛选结果态。选「全部 Mod」时显示 banner+分区，选角色
+    ///     或其它分类时显示搜索网格 —— 之前分区容器没有可见性绑定，点角色后分区
+    ///     依然杵在结果上方，看起来像「没切换到该角色的 mod 界面」。
+    /// </summary>
+    public bool IsBrowsingHome { get; private set; } = true;
+
+    public Microsoft.UI.Xaml.Visibility HomeVisibility =>
+        IsBrowsingHome ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+
+    public Microsoft.UI.Xaml.Visibility ResultsVisibility =>
+        IsBrowsingHome ? Microsoft.UI.Xaml.Visibility.Collapsed : Microsoft.UI.Xaml.Visibility.Visible;
+
+    /// <summary>二开：分区「查看全部」时的筛选条标题覆盖（周榜/排序名，点 pill 时清空）。</summary>
+    private string? _sectionTitleOverride;
+
+    /// <summary>
+    ///     二开：主列表视图模式。null = 普通搜索；"week" = 周榜（数据来自
+    ///     hero_week 动态，没有排序端点）。挂在 LoadPageAsync 统一管线上，
+    ///     由 generation 代号管并发。
+    /// </summary>
+    private string? _sectionViewMode;
+
+    /// <summary>筛选条文本（结果态顶部显示当前在浏览谁）。</summary>
+    public string FilterTitleText
+    {
+        get
+        {
+            if (_sectionTitleOverride is not null)
+            {
+                return _sectionTitleOverride;
+            }
+
+            if (SelectedSubCategory is not null)
+            {
+                return SelectedSubCategory.DisplayName;
+            }
+
+            return SelectedRootCategory?.DisplayName ?? string.Empty;
+        }
+    }
+
+    private void SetBrowsingHome(bool value)
+    {
+        if (IsBrowsingHome == value)
+        {
+            return;
+        }
+
+        IsBrowsingHome = value;
+        OnPropertyChanged(nameof(IsBrowsingHome));
+        OnPropertyChanged(nameof(HomeVisibility));
+        OnPropertyChanged(nameof(ResultsVisibility));
+        OnPropertyChanged(nameof(FilterTitleText));
+    }
+
     [RelayCommand]
     private void OpenMod(StoreModCardVm? card)
     {
@@ -1298,25 +1916,20 @@ public partial class GameBananaStoreVM : ObservableRecipient
         // 兜底：个别记录没带 _sProfileUrl 时按 id 拼标准详情页地址（apiv11 格式恒为 /mods/<id>）
         var url = card.ProfileUrl ?? $"https://gamebanana.com/mods/{card.Id}";
 
-        if (SelectedCharacter is null)
-        {
-            StatusText = "先在底部选择要安装到的角色";
-            RequestUserAlert?.Invoke("点击卡片前，先在底部选择要安装到的角色。\n点一下角色胶囊行里的头像即可选中。");
-            return;
-        }
-
         try
         {
+            // 二开：删掉「点卡片前先选角色」的遗留拦截 —— 查看与安装是两件事
+            // （Timbre 的 look / add 分离）。详情页自带安装目标选择器，这里只把
+            // 上次选的角色当默认值带过去；没有默认角色就传 null，详情页会
+            // 自动选中角色表第一项，用户随时可改。现在点任何卡片都能进详情。
             var uri = new Uri(url);
-            var modPageWindow = new Views.GbModPageWindow(uri, SelectedCharacter.Moddable);
-            _windowManager.CreateWindow(modPageWindow, identifier: $"GbModPage_{card.Id}");
-            modPageWindow.BringToFront();
+            DetailRequested?.Invoke(uri, SelectedCharacter?.Moddable ?? Characters.FirstOrDefault()?.Moddable);
         }
         catch (Exception e)
         {
-            _logger.Warning(e, "打开 GameBanana 下载页失败：{Url}", url);
-            StatusText = $"打开下载页失败：{e.Message}";
-            RequestUserAlert?.Invoke($"打开下载页失败：{e.Message}\n请检查网络/代理后重试。");
+            _logger.Warning(e, "打开 GameBanana 详情页失败：{Url}", url);
+            StatusText = $"打开详情页失败：{e.Message}";
+            RequestUserAlert?.Invoke($"打开详情页失败：{e.Message}\n请检查网络/代理后重试。");
         }
     }
 }

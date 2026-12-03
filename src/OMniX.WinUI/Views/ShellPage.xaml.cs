@@ -41,6 +41,10 @@ public sealed partial class ShellPage : Page
         App.MainWindow.ExtendsContentIntoTitleBar = true;
         App.MainWindow.SetTitleBar(AppTitleBar);
         App.MainWindow.Activated += MainWindow_Activated;
+        // 二开：商城密钥壳。启动时按标记决定这一项显示「Mod 安装」还是
+        // 「GameBanana」；窗口每次被激活也刷一次，用户点完密钥 exe 切回来
+        // 就能立刻看到变化，不必重启管理器。
+        RefreshStoreNavGate();
         AppTitleBarText.Text = ResourceExtensions.GetLocalized("AppDisplayName");
 #if DEBUG
         AppTitleBarText.Text += " - DEBUG";
@@ -479,6 +483,57 @@ public sealed partial class ShellPage : Page
 
         AppTitleBarText.Foreground = (SolidColorBrush)Application.Current.Resources[resource];
         App.AppTitlebar = AppTitleBarText as UIElement;
+
+        if (args.WindowActivationState != WindowActivationState.Deactivated)
+            RefreshStoreNavGate();
+    }
+
+    /// <summary>
+    ///     二开：GameBanana 商城的「密钥激活」壳。
+    ///     没激活：这一项就是普通「Mod 安装」，点进去是装 Mod 的引导页（跟别的
+    ///     Mod 管理器没区别）；激活后：文案换成 GameBanana、图标换成商店、导航
+    ///     目标换成在线商城。只换这一层皮，商城本体代码一行没动。
+    /// </summary>
+    /// <summary>上次刷新的激活状态，用来判定「密钥刚被点过」。</summary>
+    private bool? _lastStoreUnlocked;
+
+    private void RefreshStoreNavGate()
+    {
+        if (StoreNavItem is null)
+            return;
+
+        var unlocked = StoreKeyService.IsUnlocked;
+        if (_lastStoreUnlocked is null || _lastStoreUnlocked != unlocked)
+            Serilog.Log.Information("商城密钥壳 状态={State}", unlocked ? "已解锁" : "未激活(Mod 安装)");
+        var changed = _lastStoreUnlocked is not null && _lastStoreUnlocked != unlocked;
+        _lastStoreUnlocked = unlocked;
+
+        // 密钥刚被点过：如果当前正停在功能专区，顺手重建卡片，
+        // 让 GameBanana 卡当场出现/消失，不用切页面再回来
+        if (changed && NavigationFrame.Content is FeatureAreaPage featureArea)
+            featureArea.ViewModel.RefreshForStoreKey();
+
+        var label = unlocked
+            ? App.GetService<ILanguageLocalizer>()
+                .GetLocalizedStringOrDefault("/ShellUi/Shell_NavGameBanana", "GameBanana")
+            : App.GetService<ILanguageLocalizer>()
+                .GetLocalizedStringOrDefault("/ShellUi/Shell_NavModInstall", "Mod 安装");
+
+        if (!Equals(StoreNavItem.Content, label))
+        {
+            StoreNavItem.Content = label;
+            AutomationProperties.SetName(StoreNavItem, label);
+        }
+
+        var glyph = unlocked ? "\uE719" : "\uE896";
+        if (StoreNavIcon is not null && StoreNavIcon.Glyph != glyph)
+            StoreNavIcon.Glyph = glyph;
+
+        var target = unlocked
+            ? "OMniX.WinUI.ViewModels.GameBananaStoreVM"
+            : "OMniX.WinUI.ViewModels.ModInstallerVM";
+        if (NavigationHelper.GetNavigateTo(StoreNavItem) != target)
+            NavigationHelper.SetNavigateTo(StoreNavItem, target);
     }
 
     private void NavigationViewControl_DisplayModeChanged(NavigationView sender,

@@ -945,11 +945,15 @@ public sealed class SkinManagerService : ISkinManagerService
 
             if (closestMatchCharacter is null)
             {
-                // 二开：先用中英文角色名精确匹配（Mod 文件夹可能直接用中文角色名）
+                // 二开：先用统一匹配器（内部名 / Mod 目录名 / 中文名 / Keys / 游戏别名）。
+                // 以前只比 DisplayName 和 InternalName，characters.json 里的 Keys 完全没用上，
+                // 终末地、异环、蓝色星原这类「内部名英文 + 中文别名」的角色就认不出来。
                 var cleanFolderName = ModFolderHelpers.GetFolderNameWithoutDisabledPrefix(folder.Name);
-                closestMatchCharacter = characters.Concat(disabledCharacters).FirstOrDefault(x =>
-                    x.DisplayName.Equals(cleanFolderName, StringComparison.Ordinal) ||
-                    x.InternalName.Equals(cleanFolderName));
+                var folderMatch = CharacterFolderMatcher.Match(cleanFolderName,
+                    characters.Concat(disabledCharacters), _gameService.GetCategories());
+
+                if (folderMatch.IsUsable)
+                    closestMatchCharacter = folderMatch.Character;
             }
 
             if (closestMatchCharacter is null)
@@ -1125,6 +1129,14 @@ public sealed class SkinManagerService : ISkinManagerService
             // Mods\角色\漂泊者
             Path.Combine(_activeModsFolder.FullName, "角色", GetCharacterFolderName(character))
         };
+
+        // 二开：ModFilesName 是资源包里的正式目录名（终末地 Tangtang、异环 Jiuyuan），
+        // 玩家按官方资源名建目录很常见，以前只在标准路径空的时候才碰运气。
+        if (!string.IsNullOrWhiteSpace(character.ModFilesName))
+        {
+            candidates.Add(Path.Combine(_activeModsFolder.FullName, character.ModFilesName));
+            candidates.Add(Path.Combine(_activeModsFolder.FullName, "角色", character.ModFilesName));
+        }
 
         // 改过名字的角色（柯莱塔→珂莱塔等）：旧名字还在 Keys 里，
         // 也按旧名字找一次，别让已有 Mod 在改名后从列表里消失。

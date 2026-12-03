@@ -115,6 +115,18 @@ public class NavigationService : INavigationService
     public bool NavigateTo(string pageKey, object? parameter = null, bool clearNavigation = false,
         NavigationTransitionInfo? transitionInfo = null)
     {
+        // 二开：GameBanana 商城的「密钥激活」壳。没激活时，任何想进商店的
+        // 导航（侧栏、功能专区卡、插件 exe 管道激活、命令行）都落到普通
+        // 「Mod 安装」页 —— 别人拿到的就是个纯 Mod 管理器，看不出有商城。
+        // 只在这一层拦，商店本身的代码一行都不用动。
+        if (!StoreKeyService.IsUnlocked &&
+            string.Equals(pageKey, "OMniX.WinUI.ViewModels.GameBananaStoreVM",
+                StringComparison.Ordinal))
+        {
+            pageKey = "OMniX.WinUI.ViewModels.ModInstallerVM";
+            parameter = null;
+        }
+
         var pageType = _pageService.GetPageType(pageKey);
 
         if (_frame != null && (_frame.Content?.GetType() != pageType ||

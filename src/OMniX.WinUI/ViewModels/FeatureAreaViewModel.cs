@@ -34,6 +34,43 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     private static readonly Color MutedTint = Color.FromArgb(0x1A, 0x9A, 0xA0, 0xAE);
     private static readonly Color MutedText = Color.FromArgb(0xFF, 0x9A, 0xA0, 0xAE);
 
+    /// <summary>
+    ///     二开：每个游戏一个识别色，用来给卡片左侧色条 / 适用范围徽章上色。
+    ///     以前所有卡片长一个样，鸣潮专属的 DLSS5、OilFX、Mod 修复器混在
+    ///     全局卡片里看不出来，切到别的游戏也照样摆着。
+    /// </summary>
+    private static readonly Dictionary<string, Color> GameAccents = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["WuWa"] = Color.FromArgb(0xFF, 0xE5, 0x48, 0x4D),
+        ["ZZZ"] = Color.FromArgb(0xFF, 0xEE, 0x9A, 0x3C),
+        ["GI"] = Color.FromArgb(0xFF, 0x4A, 0x8F, 0xD8),
+        ["HSR"] = Color.FromArgb(0xFF, 0x8B, 0x6F, 0xD6),
+        ["Endfield"] = Color.FromArgb(0xFF, 0x5F, 0xA8, 0x7C),
+        ["Neverness"] = Color.FromArgb(0xFF, 0xC9, 0x6F, 0xA8),
+        ["Promilia"] = Color.FromArgb(0xFF, 0x4F, 0xA5, 0xC4)
+    };
+
+    internal static readonly Color GlobalAccent = Color.FromArgb(0xFF, 0x8A, 0x93, 0xA6);
+
+    /// <summary>功能分类：分组展示的标题、说明和顺序（对齐新的分类版界面）。</summary>
+    private static readonly (string Key, string Title, string Description)[] GroupDefinitions =
+    [
+        ("launcher", "启动器与加载链", "游戏启动入口与 Mod 加载框架，决定这次启动带不带 Mod"),
+        ("render", "渲染与画质增强", "作用于画面本身的渲染、画质与帧生成增强"),
+        ("effect", "Mod 效果类", "角色 / 画面的具体效果 Mod 与滤镜包"),
+        ("tool", "Mod 工具与修复", "Mod 目录管理、冲突排查与一键修复"),
+        ("store", "在线商店", "在线浏览、搜索、下载与更新检查"),
+        ("other", "其它插件", "第三方与本地插件，由 plugin.json 自己声明")
+    ];
+
+    private static Color AccentFor(string? gameId) =>
+        gameId is not null && GameAccents.TryGetValue(gameId, out var color) ? color : GlobalAccent;
+
+    private string GameNameFor(string gameId) =>
+        _localizer.GetLocalizedStringOrDefault(
+            "/HomePreset/" + (GameCatalog.ById(gameId)?.NameKey ?? string.Empty),
+            GameCatalog.ById(gameId)?.FallbackName ?? gameId);
+
     private readonly PluginDependencyService _dependencies = App.GetService<PluginDependencyService>();
     private readonly Dlss5PluginService _dlss5 = App.GetService<Dlss5PluginService>();
     private readonly IWindowManagerService _windowManager = App.GetService<IWindowManagerService>();
@@ -47,6 +84,8 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     private PluginCard? _dlss5Card;
     private PluginCard? _modCard;
     private PluginCard? _fixerCard;
+    private PluginCard? _f6Card;
+    private PluginCard? _timbreCard;
 
     /// <summary>顶部那一排游戏头像。点哪个，下面的资源列表就换成哪个游戏的。</summary>
     public ObservableCollection<GameAvatarItem> Games { get; } = new();
@@ -83,10 +122,23 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     /// </summary>
     public string PluginsFolderPath => _catalog.PluginsDirectory();
 
-    partial void OnSelectedGameChanged(GameAvatarItem? value) =>
+    partial void OnSelectedGameChanged(GameAvatarItem? value)
+    {
         OnPropertyChanged(nameof(PluginsFolderPath));
+        foreach (var game in Games)
+            game.IsSelected = value is not null && ReferenceEquals(game, value);
+    }
 
     public ObservableCollection<PluginCard> Plugins { get; } = new();
+
+    /// <summary>
+    ///     二开：分类视图。按功能分类把当前游戏能用的卡片分组，XAML 用分组标题 +
+    ///     组内卡片渲染。Plugins 仍保留扁平集合（状态刷新 / 更新检查依赖它）。
+    /// </summary>
+    public ObservableCollection<PluginGroup> Groups { get; } = new();
+
+    /// <summary>当前游戏筛选的说明文案（标题栏显示「仅显示适用于 XX 的功能」）。</summary>
+    [ObservableProperty] private string _scopeHint = string.Empty;
 
     // 二开：导航框架调的是同步的 OnNavigatedTo，真正的加载丢给后台跑。
     // 不能在这里 .GetAwaiter().GetResult() —— 那会占住 UI 线程，页面直接卡死。
@@ -301,6 +353,13 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     {
     }
 
+    /// <summary>
+    ///     二开：密钥状态变了（用户点了密钥 exe 又切回窗口）时由 ShellPage 调，
+    ///     重建一次卡片，让功能专区里的 GameBanana 卡立刻出现/消失，
+    ///     不用先切到别的页面再回来。
+    /// </summary>
+    public void RefreshForStoreKey() => Reload();
+
     private void Reload()
     {
         Plugins.Clear();
@@ -321,6 +380,7 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
         {
             Name = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModCardName", "Mod 加载"),
             Glyph = "\uE74C",
+            AppIcon = ToolIcon("xxmi.png"),
             BadgeBackground = new SolidColorBrush(ActiveTint),
             BadgeForeground = new SolidColorBrush(ActiveText),
             SecondaryText = "XXMI",
@@ -340,31 +400,165 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
             PrimaryCommand = FixerPrimaryCommand
         };
 
+        // 二开：F6 Launcher —— 原神/绝区零/崩铁/蓝色星原 的 DLSS5、ReShade 注入启动器，
+        // 支持 Mod 共存。便携外部工具：探测到 exe 就摆「启动」，没装就引导去 GitHub。
+        _f6Card = new PluginCard
+        {
+            Name = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_F6CardName", "F6 启动器"),
+            Glyph = "\uE945",
+            AppIcon = ToolIcon("f6.png"),
+            BadgeBackground = new SolidColorBrush(ActiveTint),
+            BadgeForeground = new SolidColorBrush(ActiveText),
+            SecondaryText = "GitHub",
+            SecondaryCommand = OpenF6SourceCommand,
+            PrimaryCommand = F6PrimaryCommand
+        };
+
+        // 二开：Timbre —— 鸣潮 DX12 启动器（overTone 配套，解决 DX12 模式下的问题）。
+        _timbreCard = new PluginCard
+        {
+            Name = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_TimbreCardName", "Timbre 启动器"),
+            Glyph = "\uE768",
+            AppIcon = ToolIcon("timbre.png"),
+            BadgeBackground = new SolidColorBrush(ActiveTint),
+            BadgeForeground = new SolidColorBrush(ActiveText),
+            SecondaryText = "GitHub",
+            SecondaryCommand = OpenTimbreSourceCommand,
+            PrimaryCommand = TimbrePrimaryCommand
+        };
+
         // 二开：GameBanana 改为独立插件（GamesData\Plugins\GameBananaStore），
         // 由 AddDiscoveredPlugins 扫描 plugin.json 出卡，不再内置硬编码卡片。
 
-        var upcoming = new PluginCard
-        {
-            Name = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_UpcomingCardName", "GameBanana 同步"),
-            Glyph = "\uE895",
-            BadgeBackground = new SolidColorBrush(MutedTint),
-            BadgeForeground = new SolidColorBrush(MutedText),
-            Description = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_UpcomingDescription", "自动检查已安装 Mod 的更新，一条列表看完全部待更新项。"),
-            Status = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_UpcomingStatus", "开发中"),
-            PrimaryText = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_UpcomingPrimaryText", "敬请期待"),
-            PrimaryEnabled = false,
-            SecondaryText = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_DetailsLabel", "详情"),
-            SecondaryCommand = OpenPluginsFolderCommand
-        };
+        // 二开：原来的「GameBanana 同步 / 开发中 / 敬请期待」占位卡按需求去掉了，
+        // 不再在功能专区摆一张永远点不动的空卡。
+
+        // 二开：内置功能全部标「鸣潮专属」—— DLSS5 / Mod 加载 / Mod 修复器
+        // 本来就只对这个游戏生效，以前不带标注，切到别的游戏也照样摆着，
+        // 看起来像全局功能。现在按适用范围过滤 + 卡片上带游戏色条和徽章。
+        ApplyScope(_dlss5Card, "render", "WuWa");
+        // 二开：Mod 加载（XXMI）官方支持 GIMI/SRMI/ZZMI/WWMI/EFMI 等一票导入器，
+        // 项目里 7 款游戏（WuWa/ZZZ/GI/HSR/Endfield/Neverness/Promilia）全配了映射，
+        // 直接标全局通用 —— 不再是鸣潮专属，每个游戏下都能看到这张卡。
+        ApplyScope(_modCard, "launcher");
+        ApplyScope(_fixerCard, "tool", "WuWa");
+        ApplyScope(_f6Card, "launcher", "GI", "ZZZ", "HSR", "Promilia");
+        ApplyScope(_timbreCard, "launcher", "WuWa");
 
         Plugins.Add(_dlss5Card);
         Plugins.Add(_modCard);
         Plugins.Add(_fixerCard);
-        Plugins.Add(upcoming);
+        Plugins.Add(_f6Card);
+        Plugins.Add(_timbreCard);
 
         AddDiscoveredPlugins();
         AddRecommendedPlugins();
         RefreshCards();
+        RebuildGroups();
+    }
+
+    /// <summary>
+    ///     二开：加载随程序发布的工具应用图标（Assets\ToolIcons\）。
+    ///     从各工具的本体 exe / 官方包里提取好的 logo，找不到返回 null 走字形回退。
+    /// </summary>
+    private static ImageSource? ToolIcon(string fileName) =>
+        TryLoadImage(Path.Combine(AppContext.BaseDirectory, "Assets", "ToolIcons", fileName));
+
+    /// <summary>给卡片标注适用范围和分类（色条 / 徽章 / 筛选都靠这几个字段）。</summary>
+    private void ApplyScope(PluginCard card, string groupKey, params string[] gameIds)
+    {
+        card.GroupKey = groupKey;
+        card.ScopeGameIds = gameIds.Length == 0 ? [] : gameIds;
+        card.IsGlobalScope = gameIds.Length == 0;
+
+        var accent = gameIds.Length == 0 ? GlobalAccent : AccentFor(gameIds[0]);
+        card.ScopeAccent = new SolidColorBrush(accent);
+        card.ScopeBadgeBackground = new SolidColorBrush(
+            Color.FromArgb(0x22, accent.R, accent.G, accent.B));
+
+        card.ScopeLabel = gameIds.Length == 0
+            ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ScopeGlobal", "全局通用")
+            : string.Join(" · ", gameIds.Select(GameNameFor));
+    }
+
+    /// <summary>
+    ///     二开：老插件的 plugin.json 里 Games 是空的（早期当全局通用发过），
+    ///     但 OilFX 实际只给鸣潮用。这里按 Id 兜底修正适用范围，
+    ///     不用去改用户机器上已经装好的 manifest。
+    /// </summary>
+    private static string[] ScopeGamesFor(PluginManifest plugin)
+    {
+        if (plugin.Games.Count > 0)
+            return plugin.Games.ToArray();
+
+        if (plugin.Id.Equals("OilFX", StringComparison.OrdinalIgnoreCase))
+            return ["WuWa"];
+
+        return [];
+    }
+
+    /// <summary>是不是 GameBanana 商城插件（密钥壳要按它决定显隐）。</summary>
+    private static bool IsStorePlugin(string id) =>
+        id.Contains("GameBanana", StringComparison.OrdinalIgnoreCase) ||
+        id.Contains("banana", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>按插件 Id / manifest 的 category 推断功能分类。</summary>
+    private static string InferGroup(PluginManifest plugin)
+    {
+        if (!string.IsNullOrWhiteSpace(plugin.Category))
+        {
+            var declared = plugin.Category.Trim().ToLowerInvariant();
+            if (GroupDefinitions.Any(g => g.Key == declared))
+                return declared;
+        }
+
+        var id = plugin.Id.ToLowerInvariant();
+        if (id.Contains("banana") || id.Contains("store")) return "store";
+        if (id.Contains("oilfx") || id.Contains("shader") || id.Contains("filter")) return "effect";
+        if (id.Contains("fix") || id.Contains("repair") || id.Contains("tool")) return "tool";
+        if (id.Contains("dlss") || id.Contains("render") || id.Contains("fg")) return "render";
+        if (id.Contains("xxmi") || id.Contains("launcher") || id.Contains("loader")) return "launcher";
+        return "other";
+    }
+
+    /// <summary>
+    ///     重建分类视图：全局视图显示全部（每张卡带适用范围徽章），
+    ///     游戏视图只显示适用于该游戏 + 全局通用的功能。
+    /// </summary>
+    private void RebuildGroups()
+    {
+        Groups.Clear();
+
+        var visible = Plugins
+            .Where(card => IsGlobalView || card.AppliesTo(CurrentGame.Id))
+            .ToList();
+
+        ScopeHint = IsGlobalView
+            ? _localizer.GetLocalizedStringOrDefault(
+                "/HomePreset/Feature_ScopeHintGlobal", "全部功能 · 卡片上标出各自适用的游戏")
+            : string.Format(_localizer.GetLocalizedStringOrDefault(
+                    "/HomePreset/Feature_ScopeHintGame", "仅显示适用于 {0} 及全局通用的功能"),
+                GameNameFor(CurrentGame.Id));
+
+        foreach (var (key, title, description) in GroupDefinitions)
+        {
+            var cards = visible.Where(card => card.GroupKey == key).ToList();
+            if (cards.Count == 0)
+                continue;
+
+            var group = new PluginGroup
+            {
+                Title = _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_Group_" + key, title),
+                Description = _localizer.GetLocalizedStringOrDefault(
+                    "/HomePreset/Feature_GroupDesc_" + key, description),
+                CountText = cards.Count.ToString()
+            };
+
+            foreach (var card in cards)
+                group.Cards.Add(card);
+
+            Groups.Add(group);
+        }
     }
 
     /// <summary>
@@ -388,16 +582,18 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
 
         foreach (var plugin in found)
         {
+            // 二开：商城密钥壳 —— 没激活时，连功能专区里的 GameBanana 卡也不摆，
+            // 别人看到的就是一个纯 Mod 管理器，看不出有在线商店。
+            if (!StoreKeyService.IsUnlocked && IsStorePlugin(plugin.Id))
+                continue;
+
             var captured = plugin;
 
-            // 适用范围标出来：通用的不标，限定了游戏的列一下，
-            // 不然玩家不知道这个插件换个游戏还在不在
+            // 适用范围现在由卡片顶部的游戏徽章 + 色条承担（中文游戏名），
+            // 不再往描述里塞「适用：WuWa」这种 Id 文本。
             var description = string.IsNullOrWhiteSpace(plugin.Description)
                 ? plugin.DirectoryPath
                 : plugin.Description;
-
-            if (!string.IsNullOrWhiteSpace(plugin.GamesText))
-                description += $"\n适用：{plugin.GamesText}";
 
             var card = new PluginCard
             {
@@ -423,6 +619,7 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
                 Manifest = plugin
             };
 
+            ApplyScope(card, InferGroup(captured), ScopeGamesFor(captured));
             card.ToggleCommand = new AsyncRelayCommand(() => ToggleDiscoveredAsync(card, captured));
             card.PrimaryCommand = new AsyncRelayCommand(() => RunDiscoveredAsync(captured));
 
@@ -446,8 +643,10 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     ///     OMniX 一开始没有这两张卡 —— 这里补上「未安装」状态的推荐卡，
     ///     点「下载插件」直接从 GitHub 拉 zip 装进插件目录，装完重新扫描出正式卡。
     /// </summary>
+    /// <summary>Group/ScopeGames：二开新增，推荐卡也要标功能分类与适用游戏。</summary>
     private sealed record RecommendedPlugin(
-        string Id, string Name, string Glyph, string Description, string ZipUrl, string RepoUrl, string ManifestUrl);
+        string Id, string Name, string Glyph, string Description, string ZipUrl, string RepoUrl,
+        string ManifestUrl, string Group, params string[] ScopeGames);
 
     private static readonly RecommendedPlugin[] RecommendedPlugins =
     {
@@ -455,12 +654,14 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
             "给任意mod加油光/湿身效果：一键安装框架，按mod注入皮肤与调节项，游戏内 Alt+小键盘热调。",
             "https://raw.githubusercontent.com/aiertana/omnix-plugins/main/OilFX/OilFX-plugin.zip",
             "https://github.com/aiertana/omnix-plugins/tree/main/OilFX",
-            "https://raw.githubusercontent.com/aiertana/omnix-plugins/main/OilFX/plugin.json"),
+            "https://raw.githubusercontent.com/aiertana/omnix-plugins/main/OilFX/plugin.json",
+            "effect", "WuWa"),
         new("GameBananaStore", "GameBanana", "\uE8F1",
             "在线浏览/搜索/下载 GameBanana 的 Mod，点卡片打开下载页，装到选定的角色目录。",
             "https://raw.githubusercontent.com/aiertana/omnix-plugins/main/GameBananaStore/GameBananaStore-plugin.zip",
             "https://github.com/aiertana/omnix-plugins/tree/main/GameBananaStore",
-            "https://raw.githubusercontent.com/aiertana/omnix-plugins/main/GameBananaStore/plugin.json")
+            "https://raw.githubusercontent.com/aiertana/omnix-plugins/main/GameBananaStore/plugin.json",
+            "store")
     };
 
     private void AddRecommendedPlugins()
@@ -482,6 +683,11 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
 
         foreach (var plugin in RecommendedPlugins)
         {
+            // 二开：商城密钥壳 —— 没激活时不推 GameBanana 下载卡，
+            // 免得「未安装」状态把在线商店的存在露出来。
+            if (!StoreKeyService.IsUnlocked && IsStorePlugin(plugin.Id))
+                continue;
+
             // 已装的话 AddDiscoveredPlugins 已经扫出正式卡了，别重复摆
             if (installed.Contains(plugin.Id))
                 continue;
@@ -500,6 +706,7 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
                 Manifest = null
             };
 
+            ApplyScope(card, plugin.Group, plugin.ScopeGames);
             var captured = plugin;
             card.PrimaryCommand = new AsyncRelayCommand(() => DownloadRecommendedPluginAsync(card, captured));
             card.SecondaryCommand = new RelayCommand(() => _dependencies.OpenUrl(captured.RepoUrl));
@@ -731,25 +938,53 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
 
         if (_modCard is not null)
         {
+            // 二开：XXMI 是多游戏 Mod 加载平台 —— 导入器简称随游戏走
+            // （鸣潮 WWMI / 绝区零 ZZMI / 原神 GIMI / 崩铁 SRMI / Endfield EFMI…），
+            // 文案不再写死 WWMI。加载链开关是鸣潮 DLSS5 部署链专属，
+            // 其他游戏的 Mod 由 XXMI 启动器自己管，开关只在鸣潮下摆出来。
+            // CurrentGame = 头像栏里筛选的游戏；GameContext 是启动时按内核定死的，
+            // 切游戏头像不会变，用它写文案会永远停在 WWMI。
+            // 全局视图没有具体游戏，用 XXMI 的多导入器总述，不写死某一个简称。
+            var isGlobal = IsGlobalView;
+            var importer = CurrentGame.ImporterShortName;
+            var wuwaChain = !isGlobal && string.Equals(CurrentGame.Id, "WuWa", StringComparison.OrdinalIgnoreCase);
+
             _modCard.IsAvailable = deps.ModReady;
             _modCard.Status = !deps.ModReady
                 ? deps.XxmiReady
-                    ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusMissingWwmi", "缺 WWMI")
+                    ? isGlobal
+                        ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusMissingImporterGlobal", "缺导入器")
+                        : string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusMissingImporter", "缺 {0}"), importer)
                     : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusMissingXxmi", "缺 XXMI")
-                : state.ModLoaderActive
-                    ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusModEnabled", "Mod 已启用")
-                    : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusModDisabled", "Mod 已停用");
+                : !wuwaChain
+                    ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusPortableReady", "已就绪")
+                    : state.ModLoaderActive
+                        ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusModEnabled", "Mod 已启用")
+                        : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusModDisabled", "Mod 已停用");
 
-            _modCard.Description = !deps.ModReady
-                ? deps.XxmiReady
-                    ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescXxmiReady", "XXMI 里设好游戏路径后，它会自动把 WWMI 下载下来。")
-                    : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescNoXxmi", "还没有 XXMI，点「下载 XXMI」拉取便携版，解压即可用。")
-                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescReady", "WWMI 已就位，开关控制这次启动带不带 Mod。");
+            _modCard.Description = isGlobal
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescGlobal",
+                    "XXMI 统一管理 GIMI / SRMI / ZZMI / WWMI / EFMI 等各游戏导入器，是多个游戏的 Mod 加载入口。")
+                : !deps.ModReady
+                    ? deps.XxmiReady
+                        ? string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescXxmiReady", "XXMI 里设好游戏路径后，它会自动把 {0} 下载下来。"), importer)
+                        : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescNoXxmi", "还没有 XXMI，点「下载 XXMI」拉取便携版，解压即可用。")
+                    : !wuwaChain
+                        ? string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescXxmiManaged", "{0} 已就位，Mod 由 XXMI 启动器统一管理。"), importer)
+                        : string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModDescReady", "{0} 已就位，开关控制这次启动带不带 Mod。"), importer);
 
-            _modCard.PrimaryText = deps.ModReady ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModPrimaryModsDir", "Mods 目录") : deps.XxmiReady ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModPrimaryOpenXxmi", "打开 XXMI") : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModPrimaryDownloadXxmi", "下载 XXMI");
+            // 二开：Mod 加载改为以 XXMI 启动器为主入口 —— 主按钮直接拉起
+            // XXMI Launcher 本体（在里面装导入器/管 Mod），Mods 目录挪到次按钮。
+            _modCard.PrimaryText = deps.XxmiReady
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModPrimaryLaunchXxmi", "启动 XXMI")
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModPrimaryDownloadXxmi", "下载 XXMI");
+            _modCard.SecondaryText = deps.ModReady
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_ModSecondaryModsDir", "Mods 目录")
+                : "XXMI";
+            _modCard.SecondaryCommand = deps.ModReady ? OpenWwmiModsCommand : OpenXxmiCommand;
 
-            // 依赖不齐就先别摆开关，点了也没用
-            _modCard.SwitchVisible = deps.ModReady;
+            // 依赖不齐就先别摆开关，点了也没用；非鸣潮游戏没有部署链开关可摆
+            _modCard.SwitchVisible = deps.ModReady && wuwaChain;
             _modCard.SwitchEnabled = !_modCard.IsDownloading;
             _modCard.SwitchOn = state.ModLoaderActive;
             _modCard.SwitchToolTip = !state.Deployed
@@ -772,6 +1007,42 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
                 : string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_FixerDescReady", "用的是 {0}，点角色的修复按钮就会跑它。"), Path.GetFileName(localExe));
             _fixerCard.PrimaryText = localExe is null ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_FixerPrimaryDownload", "下载修复器") : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_FixerPrimaryOpenFolder", "打开文件夹");
         }
+
+        // 二开：F6 Launcher 卡 —— 便携工具，探测到 exe 就是「已就绪」，点主按钮直接拉起
+        if (_f6Card is not null)
+        {
+            _f6Card.IsAvailable = deps.F6Ready;
+            _f6Card.Status = deps.F6Ready
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusPortableReady", "已就绪")
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusPortableMissing", "未安装");
+            _f6Card.Description = deps.F6Ready
+                ? string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_F6DescReady",
+                        "用的是 {0}，点「启动 F6」直接拉起：DLSS5 / ReShade 注入，支持 Mod 共存。"),
+                    deps.F6LauncherPath)
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_F6DescMissing",
+                    "F6 Launcher：原神 / 绝区零 / 崩铁 / 蓝色星原 的 DLSS5 与 ReShade 注入启动器。点「下载插件」去 GitHub 拉便携版。");
+            _f6Card.PrimaryText = deps.F6Ready
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_F6PrimaryLaunch", "启动 F6")
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_DownloadPlugin", "下载插件");
+        }
+
+        // 二开：Timbre 卡 —— 鸣潮 DX12 启动器
+        if (_timbreCard is not null)
+        {
+            _timbreCard.IsAvailable = deps.TimbreReady;
+            _timbreCard.Status = deps.TimbreReady
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusPortableReady", "已就绪")
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_StatusPortableMissing", "未安装");
+            _timbreCard.Description = deps.TimbreReady
+                ? string.Format(_localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_TimbreDescReady",
+                        "用的是 {0}，点「启动 Timbre」以 DX12 模式启动鸣潮（overTone 配套）。"),
+                    deps.TimbrePath)
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_TimbreDescMissing",
+                    "Timbre：鸣潮 DX12 启动器（overTone 配套）。点「下载插件」去 GitHub 拉最新版。");
+            _timbreCard.PrimaryText = deps.TimbreReady
+                ? _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_TimbrePrimaryLaunch", "启动 Timbre")
+                : _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_DownloadPlugin", "下载插件");
+        }
     }
 
     /// <summary>
@@ -793,7 +1064,8 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
     }
 
     /// <summary>
-    ///     Mod 卡主按钮：没 XXMI 就下载，有就打开对应目录。
+    ///     Mod 卡主按钮：有 XXMI 就直接启动 XXMI 启动器本体（Mod 加载的主入口），
+    ///     没有就下载便携版。Mods 目录在次按钮里。
     /// </summary>
     [RelayCommand]
     private async Task ModPrimaryAsync()
@@ -803,20 +1075,75 @@ public partial class FeatureAreaViewModel : ObservableRecipient, INavigationAwar
 
         var deps = _dependencies.Detect();
 
-        if (deps.ModReady)
-        {
-            await OpenWwmiModsAsync();
-            return;
-        }
-
         if (deps.XxmiReady)
         {
-            await OpenXxmiAsync();
+            LaunchExternalTool(deps.XxmiLauncherPath);
             return;
         }
 
         await DownloadXxmiAsync(_modCard);
     }
+
+    /// <summary>
+    ///     二开：拉起外部便携工具（XXMI 启动器 / F6 / Timbre）。
+    ///     工作目录设成 exe 所在目录 —— 这类便携工具基本都按相对路径找自己的资源。
+    /// </summary>
+    private void LaunchExternalTool(string exePath)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(exePath)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(exePath) ?? string.Empty
+            });
+
+            Serilog.Log.Information("外部工具已启动：{Exe}", exePath);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Error(ex, "外部工具启动失败：{Exe}", exePath);
+            _notifications.ShowNotification(
+                _localizer.GetLocalizedStringOrDefault("/HomePreset/Feature_LaunchFailed", "启动失败"),
+                ex.Message, TimeSpan.FromSeconds(8));
+        }
+    }
+
+    /// <summary>F6 卡主按钮：装了就启动，没装去 GitHub releases。</summary>
+    [RelayCommand]
+    private void F6Primary()
+    {
+        var deps = _dependencies.Detect();
+
+        if (deps.F6Ready)
+        {
+            LaunchExternalTool(deps.F6LauncherPath);
+            return;
+        }
+
+        _dependencies.OpenUrl(PluginDependencyService.F6RepoUrl);
+    }
+
+    [RelayCommand]
+    private void OpenF6Source() => _dependencies.OpenUrl(PluginDependencyService.F6RepoUrl);
+
+    /// <summary>Timbre 卡主按钮：装了就启动，没装去 GitHub releases。</summary>
+    [RelayCommand]
+    private void TimbrePrimary()
+    {
+        var deps = _dependencies.Detect();
+
+        if (deps.TimbreReady)
+        {
+            LaunchExternalTool(deps.TimbrePath);
+            return;
+        }
+
+        _dependencies.OpenUrl(PluginDependencyService.TimbreRepoUrl);
+    }
+
+    [RelayCommand]
+    private void OpenTimbreSource() => _dependencies.OpenUrl(PluginDependencyService.TimbreRepoUrl);
 
     private async Task DownloadKitAsync(PluginCard card)
     {
@@ -1169,8 +1496,39 @@ public partial class PluginCard : ObservableObject
     public string Name { get; init; } = string.Empty;
     public string Glyph { get; init; } = "\uE8B7";
 
+    /// <summary>
+    ///     二开：工具自己的应用图标（XXMI / F6 / Timbre 的本体 logo）。
+    ///     有图标就盖住中间的字形圆标，没有（未提取到）回退 Glyph。
+    /// </summary>
+    public ImageSource? AppIcon { get; init; }
+
+    public Visibility AppIconVisibility => AppIcon is null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility GlyphVisibility => AppIcon is null ? Visibility.Visible : Visibility.Collapsed;
+
     public Brush BadgeBackground { get; init; } = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
     public Brush BadgeForeground { get; init; } = new SolidColorBrush(Color.FromArgb(0xFF, 0xFF, 0xFF, 0xFF));
+
+    /// <summary>二开：适用的游戏 Id（空 = 全局通用，所有游戏下都能用）。</summary>
+    public IReadOnlyList<string> ScopeGameIds { get; set; } = [];
+
+    /// <summary>功能分类 Key（对应 FeatureAreaViewModel.GroupDefinitions）。</summary>
+    public string GroupKey { get; set; } = "other";
+
+    /// <summary>适用范围徽章文案：鸣潮 / 全局通用 / 鸣潮 · 绝区零 …</summary>
+    public string ScopeLabel { get; set; } = "全局通用";
+
+    /// <summary>适用范围识别色（卡片左侧色条 + 徽章底色）。</summary>
+    public Brush ScopeAccent { get; set; } = new SolidColorBrush(FeatureAreaViewModel.GlobalAccent);
+
+    /// <summary>适用范围徽章的小圆点颜色（比色条更实一点）。</summary>
+    public Brush ScopeBadgeBackground { get; set; } = new SolidColorBrush(Color.FromArgb(0x22, 0x8A, 0x93, 0xA6));
+
+    /// <summary>是否全局通用（灰点 + 「全局通用」）。</summary>
+    public bool IsGlobalScope { get; set; } = true;
+
+    /// <summary>该卡是否适用于指定游戏（全局视图由 VM 统一放行）。</summary>
+    public bool AppliesTo(string gameId) =>
+        ScopeGameIds.Count == 0 || ScopeGameIds.Contains(gameId, StringComparer.OrdinalIgnoreCase);
 
     [ObservableProperty] private string _description = string.Empty;
 
@@ -1226,13 +1584,39 @@ public partial class PluginCard : ObservableObject
 }
 
 /// <summary>
+///     二开：功能分类组。分类标题 + 说明 + 数量 + 组内卡片，
+///     让「渲染增强 / Mod 效果 / 在线商店」这类分组一眼分得开。
+/// </summary>
+public sealed class PluginGroup
+{
+    public string Title { get; init; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
+    public string CountText { get; init; } = "0";
+    public ObservableCollection<PluginCard> Cards { get; } = new();
+}
+
+/// <summary>
 ///     功能专区顶部那一排游戏头像。点哪个就切换下面整片资源列表。
 /// </summary>
-public class GameAvatarItem
+public partial class GameAvatarItem : ObservableObject
 {
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
     public string IconPath { get; init; } = string.Empty;
+
+    /// <summary>二开：是不是当前筛选的游戏（头像栏高亮用）。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(SelectionBorderBrush))]
+    [NotifyPropertyChangedFor(nameof(SelectionBackground))]
+    private bool _isSelected;
+
+    public Brush SelectionBorderBrush => new SolidColorBrush(IsSelected
+        ? Color.FromArgb(0xFF, 0xE5, 0x48, 0x4D)
+        : Color.FromArgb(0x2A, 0x8A, 0x93, 0xA6));
+
+    public Brush SelectionBackground => new SolidColorBrush(IsSelected
+        ? Color.FromArgb(0x1C, 0xE5, 0x48, 0x4D)
+        : Color.FromArgb(0x00, 0x00, 0x00, 0x00));
 
     /// <summary>头像图。XAML 不做 string → ImageSource 的转换，这里直接给图。</summary>
     public ImageSource? Icon { get; init; }

@@ -972,6 +972,9 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
                 if (await preview.ShowAsync() != ContentDialogResult.Primary)
                     return;
 
+                foreach (var unmatchedFolder in scan.UnmatchedFolders)
+                    _logger.Warning("Legacy character organize: 目录未确认归属 {Folder}", unmatchedFolder);
+
                 var result = LegacyCharacterOrganizer.Migrate(scan);
 
                 var message = result.MovedMods > 0
@@ -983,6 +986,9 @@ public partial class CharactersViewModel : ObservableRecipient, INavigationAware
 
                 if (result.RemovedEmptyFolders.Count > 0)
                     message += string.Format(_localizer.GetLocalizedStringOrDefault("/Characters/CharVM_OrganizeEmpty", "，清理 {0} 个空目录"), result.RemovedEmptyFolders.Count);
+
+                if (scan.UnmatchedFolders.Count > 0)
+                    message += string.Format(_localizer.GetLocalizedStringOrDefault("/Characters/CharVM_OrganizeUnmatched", "，{0} 个目录无法确认归属（明细在日志）"), scan.UnmatchedFolders.Count);
 
                 _logger.Information("Legacy character organize: {Message}", message);
                 NotificationManager.ShowNotification(_localizer.GetLocalizedStringOrDefault("/Characters/CharVM_OrganizeDoneTitle", "角色目录整理完成"), message, TimeSpan.FromSeconds(6));

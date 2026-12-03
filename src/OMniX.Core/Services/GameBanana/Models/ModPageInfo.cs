@@ -23,38 +23,38 @@ public class ModPageInfo
         List<Uri> previewMedium = [];
         if (apiModProfile.PreviewMedia is not null)
         {
-            foreach (var previewMediaImage in apiModProfile.PreviewMedia.Images)
+            foreach (var image in apiModProfile.PreviewMedia.Images)
             {
-                var imageUrl = Uri.TryCreate(previewMediaImage.BaseUrl + "/" + previewMediaImage.ImageId,
-                    UriKind.Absolute, out var uri)
-                    ? uri
-                    : null;
-
-
-                if (imageUrl is null ||
-                    imageUrl.Scheme != Uri.UriSchemeHttps ||
-                    !imageUrl.Host.Equals("images.gamebanana.com", StringComparison.OrdinalIgnoreCase))
+                // 预览媒体里可能夹视频 / 音频条目，只收能解码的图片
+                if (image.Type is { } mediaType &&
+                    (mediaType.Contains("video", StringComparison.OrdinalIgnoreCase) ||
+                     mediaType.Contains("audio", StringComparison.OrdinalIgnoreCase)))
                 {
                     continue;
                 }
 
-                previewImageUrls.Add(imageUrl);
-
-                // 二开：画廊变体 —— 缩略条用 220 宽、主图用 530 宽（原图动辄几 MB，
-                // 一页几十张会把画廊拖死）；变体缺失就回退原图。
-                if (!string.IsNullOrEmpty(previewMediaImage.BaseUrl))
+                var basePart = image.BaseUrl?.TrimEnd('/');
+                if (string.IsNullOrEmpty(basePart) || string.IsNullOrEmpty(image.ImageId))
                 {
-                    var basePart = previewMediaImage.BaseUrl.TrimEnd('/');
-                    if (Uri.TryCreate($"{basePart}/{previewMediaImage.File220}", UriKind.Absolute, out var t))
-                    {
-                        previewThumbs.Add(t);
-                    }
-
-                    if (Uri.TryCreate($"{basePart}/{previewMediaImage.File530}", UriKind.Absolute, out var m))
-                    {
-                        previewMedium.Add(m);
-                    }
+                    continue;
                 }
+
+                if (!Uri.TryCreate($"{basePart}/{image.ImageId}", UriKind.Absolute, out var original) ||
+                    original.Scheme != Uri.UriSchemeHttps ||
+                    !original.Host.Equals("images.gamebanana.com", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // 二开修复：GameBanana 实测常常只给第一张截图生成 220/530 变体，
+                // 其余截图只有 _sFile100（甚至只有原图）。以前缺变体就整张跳过，
+                // 画廊于是只剩 1 张；现在按 220 → 100 → 原图 / 530 → 原图回退，
+                // 三个列表严格一一对应，所有截图都能进画廊。
+                previewImageUrls.Add(original);
+                previewThumbs.Add(BuildVariant(basePart, image.File220)
+                                  ?? BuildVariant(basePart, image.File100)
+                                  ?? original);
+                previewMedium.Add(BuildVariant(basePart, image.File530) ?? original);
             }
         }
 
@@ -65,6 +65,13 @@ public class ModPageInfo
         Files = apiModProfile.Files?.Select(apiModFileInfo => new ModFileInfo(apiModFileInfo, ModId)).ToList() ??
                 [];
     }
+
+    /// <summary>拼预览图变体 URL；文件名缺失或地址不合法就返回 null 让调用方回退。</summary>
+    private static Uri? BuildVariant(string basePart, string? file) =>
+        !string.IsNullOrWhiteSpace(file) &&
+        Uri.TryCreate($"{basePart}/{file}", UriKind.Absolute, out var uri)
+            ? uri
+            : null;
 
     public string ModId { get; init; }
     public Uri? ModPageUrl { get; init; }
